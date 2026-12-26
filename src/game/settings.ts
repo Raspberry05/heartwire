@@ -66,7 +66,7 @@ export const ACTION_LABEL: Record<ActionId, string> = {
   moveDown: 'Move down',
   moveLeft: 'Move left',
   moveRight: 'Move right',
-  attack: 'Attack',
+  attack: 'Attack / brace',
   power: 'Power',
   dash: 'Dash',
   interact: 'Interact',

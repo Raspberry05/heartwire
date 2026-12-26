@@ -22,7 +22,17 @@ const DASH_TIME = 0.15;
 const DASH_CD = 0.46;
 const DASH_INV = 0.2;
 const HURT_INV = 0.45;
-const BOSS_HP = 1320;
+const BOSS_HP = 3960;
+
+/** Named acts of the fight. Each opens as the health bar crosses its mark; the difficulty itself ramps continuously. */
+const ACTS: { at: number; name: string; coach: string }[] = [
+  { at: 0, name: 'WEAVE', coach: 'The Spindle will not sit still. It gets bolder as its health bar falls — keep one body each side and mirror each other. Every pattern opens somewhere.' },
+  { at: 0.16, name: 'SNARE', coach: 'Snare. Cross beams join the weave. Every volley still opens somewhere — mirror across the middle and slide through.' },
+  { at: 0.34, name: 'TANGLE', coach: 'Tangle. It blooms now, and the spirals come in pairs. Wait for the quiet beat, then cut.' },
+  { at: 0.5, name: 'UNRAVEL', coach: 'Unravel. It dives and the rings come twice. The openings are still there. Mirror, slide, cut.' },
+  { at: 0.64, name: 'SEVER', coach: 'Sever. Curtains sweep the arena — step through the window at your own height.' },
+  { at: 0.82, name: 'UNSPOOL', coach: 'Unspool. The last threads are the fastest: diagonal beams, double curtains, three arms. Every opening is still there.' },
+];
 
 export interface Fighter {
   slot: number;
@@ -222,12 +232,27 @@ export class Fight {
   curtainPending = 0;
   pendingRest = 0.45;
   lastPattern = '';
+  private nextDrop = 0.92;
   resultTime = 0;
   private taught = false;
 
   constructor(private game: FightHost) {
     this.syncPlayers(true);
+    this.boss.maxHp = this.bossMaxHp();
+    this.boss.hp = this.boss.maxHp;
     this.spawnTeach();
+  }
+
+  /** More bodies swing more cords, so the Spindle's bar grows with the party. */
+  private bossMaxHp(): number {
+    return Math.round(BOSS_HP * (1 + this.extra() * 0.35));
+  }
+
+  /** Which named act the health bar is in: 0..ACTS.length-1. */
+  private actIndex(h: number): number {
+    let idx = 0;
+    for (let i = 0; i < ACTS.length; i++) if (h >= ACTS[i].at) idx = i;
+    return idx;
   }
 
   get multiplier(): number {
@@ -235,7 +260,7 @@ export class Fight {
   }
 
   hud(): FightHud {
-    const phaseLabel = this.mode === 'teach' ? 'THE KNOTS' : this.mode === 'won' ? 'THE CORD HELD' : this.mode === 'lost' ? 'THE CORD SNAPPED' : this.boss.phase === 0 ? 'WEAVE' : this.boss.phase === 1 ? 'SNARE' : 'UNRAVEL';
+    const phaseLabel = this.mode === 'teach' ? 'THE KNOTS' : this.mode === 'won' ? 'THE CORD HELD' : this.mode === 'lost' ? 'THE CORD SNAPPED' : ACTS[this.boss.phase]?.name ?? 'WEAVE';
     return {
       hp: this.hp,
       maxHp: this.maxHp,
@@ -264,29 +289,30 @@ export class Fight {
   bossTune(): BossTune {
     const h = this.heat();
     const extra = this.extra();
+    const phase = this.actIndex(h);
     return {
       heat: h,
-      phase: this.boss.phase,
+      phase,
       rest: this.restBeat(),
       trickle: (1.05 - h * 0.55) / (1 + extra * 0.4),
       trickleSpeed: 135 + h * 55,
       ringCount: Math.round(11 + h * 12) + extra * 4,
       ringSpeed: 190 + h * 40,
       ringMargin: 0.5 - h * 0.12,
-      secondRing: h >= 0.42,
+      secondRing: phase >= 3,
       fanCount: Math.round(3 + h * 2) + extra,
       fanSpeed: 280 + h * 50,
       petals: Math.round(9 + h * 5) + extra * 4,
       petalSpeed: 90 + h * 26,
-      spiralArm: h < 0.3 && extra === 0 ? 1 : 2 + (extra >= 2 || h > 0.9 ? 1 : 0),
+      spiralArm: phase === 0 && extra === 0 ? 1 : 2 + (extra >= 2 || phase >= 5 ? 1 : 0),
       spiralRate: (0.16 - h * 0.06) / (1 + extra * 0.25),
       spiralOn: 1.3 + h * 1.1,
       spiralSpeed: 160 + h * 25,
       beamSpin: 0.28 + h * 0.44,
       beamWidth: 22 + h * 4,
-      doubleCurtain: h > 0.55,
-      doubleCross: h > 0.82,
-      pool: this.patternPool(h),
+      doubleCurtain: phase >= 5,
+      doubleCross: phase >= 5,
+      pool: this.patternPool(phase),
     };
   }
 
@@ -300,7 +326,8 @@ export class Fight {
     this.knots = [];
     this.motes = [];
     this.floats = [];
-    this.boss.hp = BOSS_HP;
+    this.boss.maxHp = this.bossMaxHp();
+    this.boss.hp = this.boss.maxHp;
     this.boss.phase = 0;
     this.boss.pattern = 'rest';
     this.boss.timer = 1.1;
@@ -313,6 +340,7 @@ export class Fight {
     this.curtainPending = 0;
     this.pendingRest = 0.45;
     this.lastPattern = '';
+    this.nextDrop = 0.92;
     this.quiet = 0;
     this.shake = 0;
     this.resultTime = 0;
@@ -576,12 +604,13 @@ export class Fight {
     for (const m of this.motes) {
       m.life -= dt;
       for (const p of this.players) {
-        if (dist(p.x, p.y, m.x, m.y) < 28 && this.hp < this.maxHp) {
+        if (dist(p.x, p.y, m.x, m.y) < 30 && this.hp < this.maxHp) {
           const heal = Math.min(12, this.maxHp - this.hp);
           this.hp += heal;
           m.life = 0;
           this.floats.push({ x: p.x, y: p.y - 40, text: `+${heal}`, color: '#8be08a', life: 0.7 });
           this.game.audio.play('heal');
+          break;
         }
       }
     }
@@ -604,18 +633,29 @@ export class Fight {
   private updateBoss(dt: number): void {
     const b = this.boss;
     b.flash = Math.max(0, b.flash - dt);
-    b.angle += dt * (0.32 + this.heat() * 0.5);
+    const h = this.heat();
+    b.angle += dt * (0.32 + h * 0.5);
     const pct = b.hp / b.maxHp;
-    const phase = pct < 0.38 ? 2 : pct < 0.7 ? 1 : 0;
+    const phase = this.actIndex(h);
     if (phase !== b.phase) {
       b.phase = phase;
-      this.banner = phase === 1 ? 'SNARE' : 'UNRAVEL';
+      const act = ACTS[phase];
+      this.banner = act.name;
       this.bannerT = 1.9;
-      this.coach = phase === 1 ? 'Snare. It gets bolder as the bar falls — every volley still opens somewhere. Mirror across the middle and slide through.' : 'Unravel. The last stretch is the fastest. The openings are still there. Mirror, slide, cut.';
+      this.coach = act.coach;
       this.game.audio.play('phase');
       this.bullets = this.bullets.filter((bl) => bl.life < 1.2);
       this.boss.pattern = 'rest';
-      this.boss.timer = 0.9;
+      this.boss.timer = 0.85;
+    }
+    // Every 8% of health lost, the Spindle sheds a green mote. Walk into it to heal — there is no button.
+    if (b.hp > 0 && pct <= this.nextDrop) {
+      const a = Math.random() * TAU;
+      const r = 50 + Math.random() * 100;
+      const mote = { x: b.x + Math.cos(a) * r, y: b.y + Math.sin(a) * r, life: 10 };
+      this.clampArena(mote);
+      this.motes.push(mote);
+      this.nextDrop = pct - 0.08;
     }
     b.timer -= dt;
     if (b.pattern === 'rest' && b.timer <= 0) this.beginPattern();
@@ -671,14 +711,14 @@ export class Fight {
     this.boss.timer = this.restBeat() + add;
   }
 
-  /** Patterns unlock as the health bar falls; the nastiest get weighted up near the end. */
-  private patternPool(h: number): string[] {
+  /** Patterns unlock one act at a time; the nastiest get weighted up in the last act. */
+  private patternPool(phase: number): string[] {
     const pool = ['ring', 'fan', 'shift', 'spiral'];
-    if (h >= 0.16) pool.push('cross');
-    if (h >= 0.34) pool.push('bloom');
-    if (h >= 0.5) pool.push('dive');
-    if (h >= 0.64) pool.push('curtain');
-    if (h >= 0.82) pool.push('curtain', 'cross', 'dive', 'fan');
+    if (phase >= 1) pool.push('cross');
+    if (phase >= 2) pool.push('bloom');
+    if (phase >= 3) pool.push('dive');
+    if (phase >= 4) pool.push('curtain');
+    if (phase >= 5) pool.push('curtain', 'cross', 'dive', 'fan');
     return pool;
   }
 
@@ -698,7 +738,7 @@ export class Fight {
       // Windows open toward both bodies when the ring fires: step into them.
       this.rings.push({ delay: 0.62, count: tune.ringCount, speed: tune.ringSpeed, margin: tune.ringMargin, dmg: 8 });
       if (tune.secondRing) {
-        this.rings.push({ delay: 1.08, count: Math.round(8 + (h - 0.42) * 8) + extra * 3, speed: 145 + h * 20, margin: 0.56 - h * 0.14, dmg: 7 });
+        this.rings.push({ delay: 1.08, count: Math.round(8 + (h - 0.5) * 8) + extra * 3, speed: 145 + h * 20, margin: 0.56 - h * 0.14, dmg: 7 });
       }
       this.toRest();
     } else if (pick === 'spiral') {
@@ -1254,10 +1294,18 @@ export class Fight {
   }
 
   private drawMote(ctx: CanvasRenderingContext2D, m: Mote, t: number): void {
+    const y = m.y + Math.sin(t * 4) * 3;
+    ctx.save();
+    if (m.life < 1.6) ctx.globalAlpha = 0.35 + 0.65 * Math.abs(Math.sin(t * 12));
+    ctx.fillStyle = 'rgba(139, 224, 138, 0.22)';
+    ctx.beginPath();
+    ctx.arc(m.x, y, 15, 0, TAU);
+    ctx.fill();
     ctx.fillStyle = '#8be08a';
     ctx.beginPath();
-    ctx.arc(m.x, m.y + Math.sin(t * 4) * 3, 7, 0, TAU);
+    ctx.arc(m.x, y, 8, 0, TAU);
     ctx.fill();
+    ctx.restore();
   }
 
   private drawEcho(ctx: CanvasRenderingContext2D, t: number): void {

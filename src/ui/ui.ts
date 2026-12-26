@@ -243,16 +243,17 @@ export class UI {
         <ul>
           <li><b>The diamond is the blade.</b> Damage happens on the line between players, hardest in the middle. Put the Spindle between you — it roams, shifts, and dives, so keep chasing it.</li>
           <li><b>Patterns open for you.</b> Volleys are built, not random: rings and walls open where each body stands, fans aim where you are, and spirals and bursts are mirrored either side of the Spindle. There is a quiet beat between every pattern. Mirror the two bodies across the middle and slide through the window.</li>
-          <li><b>It warms up as the bar drops.</b> The Spindle starts gentle and ramps continuously as its health falls: more bullets, quicker cadence, shorter pauses, and new patterns unlock — beams early, bloom, then dives, then curtains and double volleys near the end. The pace never jumps, and the windows stay.</li>
-          <li><b>Three or four bodies</b> (extra pads on Vex and Sol) get denser volleys. With just Lux and Nyx the windows are widest.</li>
+          <li><b>It warms up as the bar drops.</b> The Spindle starts gentle and ramps continuously as its health falls: more bullets, quicker cadence, shorter pauses, and new patterns unlock. The pace never jumps, and the windows stay.</li>
+          <li><b>Six acts.</b> The health bar is long and marked by named acts — <b>WEAVE</b> (warm-up), <b>SNARE</b> (cross beams), <b>TANGLE</b> (bloom and twin spirals), <b>UNRAVEL</b> (dives and double rings), <b>SEVER</b> (curtains), <b>UNSPOOL</b> (diagonal beams, double curtains, three arms). Each act opens with a banner and a short breath.</li>
+          <li><b>Three or four bodies</b> (extra pads on Vex and Sol) get a taller Spindle bar and denser volleys. With just Lux and Nyx the bar is shortest and the windows are widest.</li>
           <li><b>One heart.</b> A hit on anyone drains the shared cord. The lower it falls, the harder every cut.</li>
-          <li><b>Dash the pink.</b> Space, Shift, or B. You are briefly untouchable. Hold attack or X to brace — slower, wider cord.</li>
+          <li><b>Dash the pink.</b> Space, Shift, or B. You are briefly untouchable. Hold attack or X to brace — slower, wider cord. That is every button: move, dash, brace. Nothing to eat, power or interact with.</li>
           <li><b>One keyboard, two bodies.</b> WASD moves Lux. Arrow keys move Nyx. You can move both at the same time. Right Shift dashes Nyx. U braces Nyx.</li>
           <li><b>One controller, two sticks.</b> Left stick is Lux. Right stick is Nyx. RB dashes Nyx, RT braces Nyx. A pad given its own body (Own body in Settings) drives only that keeper and stops steering Nyx.</li>
           <li><b>Right stick silent?</b> Settings → Controllers has a live readout of every stick and button the browser sees. If the right stick numbers move there but Nyx stays still, press <b>Play as Lux</b> for that pad — a pad on <b>Own body</b> drives only its own keeper.</li>
           <li><b>The long end is a little quicker.</b> While you puppet both, the body farther from Lux moves faster — up to ×2 by default, adjustable from ×1 to ×4 under Settings → Display → Far-body speed. Close together, both walk at normal speed.</li>
           <li><b>Up to four.</b> A controller plays as Lux. Menu on another pad joins Vex or Sol. Hold View to let go. Turn the arrow body off in Settings if you want the Echo instead.</li>
-          <li><b>Green motes</b> heal a little if you walk into them. Leave them if you want the cord to stay vicious.</li>
+          <li><b>Green motes are the food.</b> Walk into one — no button — and the shared heart heals 12. Every cut knot drops one, and the Spindle sheds one at every 8% of its health lost; they fade after about ten seconds. Leave them if you want the cord to stay vicious: a low heart cuts harder.</li>
           <li>Online needs a relay this page does not have. This is couch co-op on one screen.</li>
         </ul>
         <button class="btn primary" data-action="close">Got it</button>
@@ -290,8 +291,8 @@ export class UI {
         <label>Effects <input type="range" min="0" max="100" value="${Math.round(p.sfxVolume * 100)}" data-mix="sfx"></label>`;
     } else if (this.tab === 'controls') {
       const cap = this.game.controls.capture;
-      body = `<p class="note">Keyboard left, controller right. Xbox names — any pad works. Attack braces the cord. Esc cancels a rebind.</p>
-        ${ACTION_ORDER.filter((id) => !['build', 'citizens', 'map'].includes(id)).map((id) => `<div class="bind">
+      body = `<p class="note">Keyboard left, controller right. Xbox names — any pad works. Attack braces the cord; eating and pickups need no button. Esc cancels a rebind.</p>
+        ${ACTION_ORDER.filter((id) => !['build', 'citizens', 'map', 'power', 'interact', 'snack'].includes(id)).map((id) => `<div class="bind">
           <span>${ACTION_LABEL[id]}</span>
           <button data-action="bind-key" data-id="${id}">${cap?.device === 'key' && cap.action === id ? 'Press a key…' : labelKeys(p.keys[id])}</button>
           <button data-action="bind-pad" data-id="${id}">${cap?.device === 'pad' && cap.action === id ? 'Press a button…' : labelPad(p.pad[id])}</button>

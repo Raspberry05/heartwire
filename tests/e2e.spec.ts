@@ -351,7 +351,7 @@ test.describe('HEARTWIRE', () => {
     expect(errors, 'no page errors').toEqual([]);
   });
 
-  test('the Spindle roams and fills the arena in phase two', async ({ page }) => {
+  test('the Spindle roams and fills the arena late in the fight', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await boot(page);
@@ -399,7 +399,7 @@ test.describe('HEARTWIRE', () => {
         maxBullets: s.maxBullets,
       };
     });
-    expect(result.phase).toBe(2);
+    expect(result.phase).toBe(4);
     expect(result.mode).toBe('boss');
     expect(result.offCentre).toBeGreaterThan(70);
     expect(result.spreadX).toBeGreaterThan(80);
@@ -464,6 +464,7 @@ test.describe('HEARTWIRE', () => {
     expect(fresh.doubleCurtain).toBe(false);
     expect(fresh.doubleCross).toBe(false);
     expect(fresh.pool).toEqual(['ring', 'fan', 'shift', 'spiral']);
+    expect(fresh.phase).toBe(0);
     // Midway: more bullets, two arms, second ring unlocked, mid-tier patterns available.
     expect(worn.ringCount).toBeGreaterThan(fresh.ringCount + 2);
     expect(worn.fanCount).toBeGreaterThan(fresh.fanCount);
@@ -471,6 +472,7 @@ test.describe('HEARTWIRE', () => {
     expect(worn.pool).toEqual(expect.arrayContaining(['cross', 'bloom']));
     expect(worn.pool).not.toContain('dive');
     expect(worn.pool).not.toContain('curtain');
+    expect(worn.phase).toBe(2);
     // Nearly cut through: densest, fastest, every pattern, double volleys.
     expect(edge.ringCount).toBeGreaterThan(worn.ringCount + 2);
     expect(edge.fanCount).toBeGreaterThan(worn.fanCount);
@@ -478,6 +480,7 @@ test.describe('HEARTWIRE', () => {
     expect(edge.doubleCurtain).toBe(true);
     expect(edge.doubleCross).toBe(true);
     expect(edge.pool).toContain('curtain');
+    expect(edge.phase).toBe(5);
     expect(edge.rest).toBeLessThan(fresh.rest * 0.7);
 
     // Continuous, not stepped: a tiny health change moves the knobs a little.
@@ -567,6 +570,127 @@ test.describe('HEARTWIRE', () => {
     expect(played.edge.maxRings).toBe(2);
     expect(played.edge.doubleBeams).toBeGreaterThan(0);
     expect(played.edge.maxArms).toBe(4);
+    expect(errors, 'no page errors').toEqual([]);
+  });
+
+  test('the Spindle has a long bar, six acts, and sheds healing motes eaten on touch', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await boot(page);
+    await page.locator('#btn-start').click();
+    await page.waitForFunction(() => (window as any).__heartwire.scene === 'fight' && (window as any).__heartwire.fight.players.length >= 2);
+
+    const setup = await page.evaluate(() => {
+      const f = (window as any).__heartwire.fight;
+      f.knots = [];
+      f.mode = 'boss';
+      f.taught = true;
+      f.maxHp = 100;
+      f.hp = 40;
+      f.bullets = [];
+      f.beams = [];
+      f.rings = [];
+      f.fans = [];
+      f.motes = [];
+      // Park the cord out of the Spindle's reach so nothing else touches the bar.
+      for (const p of f.players) {
+        p.x = 480;
+        p.y = 450 + p.slot * 6;
+        p.iframes = 999;
+      }
+      f.boss.x = 900;
+      f.boss.y = 450;
+      f.boss.pattern = 'rest';
+      f.boss.timer = 60;
+      f.nextDrop = 0.92;
+      f.boss.hp = f.boss.maxHp * 0.93;
+      return { bossMax: f.boss.maxHp, bossHp: f.boss.hp };
+    });
+    expect(setup.bossMax).toBe(3960);
+    expect(setup.bossHp).toBeCloseTo(3960 * 0.93, 0);
+
+    // Cross the 8% mark: one mote appears, inside the arena, with no input at all.
+    await page.evaluate(() => {
+      const f = (window as any).__heartwire.fight;
+      f.boss.hp = f.boss.maxHp * 0.9;
+    });
+    await page.waitForFunction(() => (window as any).__heartwire.fight.motes.length === 1);
+    const drop = await page.evaluate(() => {
+      const f = (window as any).__heartwire.fight;
+      const m = f.motes[0];
+      return { x: m.x, y: m.y, life: m.life, hp: f.hp, inside: Math.hypot(m.x - 800, m.y - 450) <= 356 };
+    });
+    expect(drop.life).toBeGreaterThan(8);
+    expect(drop.inside).toBe(true);
+    expect(drop.hp).toBe(40);
+
+    // Put both bodies on it without pressing anything: the mote is eaten, the shared heart heals 12 once.
+    await page.evaluate(
+      ([x, y]) => {
+        const f = (window as any).__heartwire.fight;
+        for (const p of f.players) {
+          p.x = x;
+          p.y = y;
+        }
+      },
+      [drop.x, drop.y],
+    );
+    await page.waitForFunction(() => {
+      const f = (window as any).__heartwire.fight;
+      return f.hp === 52 && f.motes.length === 0;
+    });
+
+    // Six named acts across the bar: WEAVE, SNARE, TANGLE, UNRAVEL, SEVER, UNSPOOL.
+    const acts: [number, string][] = [
+      [990, 'WEAVE'],
+      [800, 'SNARE'],
+      [600, 'TANGLE'],
+      [450, 'UNRAVEL'],
+      [300, 'SEVER'],
+      [100, 'UNSPOOL'],
+    ];
+    for (const [hp, name] of acts) {
+      await page.evaluate(
+        ([hp]) => {
+          const f = (window as any).__heartwire.fight;
+          f.boss.maxHp = 1000;
+          f.boss.hp = hp;
+        },
+        [hp],
+      );
+      await page.waitForFunction(
+        (want) => (window as any).__heartwire.fight.hud().phaseLabel === want,
+        name,
+        { timeout: 3000 },
+      );
+    }
+
+    // A third and fourth body get a taller bar: +35% health each.
+    await page.evaluate(() => {
+      const g = (window as any).__heartwire;
+      g.controls.debugJoin(2);
+      g.controls.debugJoin(3);
+    });
+    await page.waitForFunction(() => (window as any).__heartwire.fight.players.length === 4);
+    const four = await page.evaluate(() => {
+      const f = (window as any).__heartwire.fight;
+      f.retry();
+      return { mode: f.mode, bossMax: f.boss.maxHp, bossHp: f.boss.hp, names: f.players.map((p: any) => p.name) };
+    });
+    expect(four.names).toEqual(['Lux', 'Nyx', 'Vex', 'Sol']);
+    expect(four.mode).toBe('boss');
+    expect(four.bossMax).toBe(Math.round(3960 * 1.7));
+    expect(four.bossHp).toBe(four.bossMax);
+
+    // Settings → Controls only lists buttons the fight actually uses: no Snack, Power or Interact.
+    await page.keyboard.press('Escape');
+    await page.locator('[data-action="tab"][data-tab="controls"]').click();
+    const bindText = await page.locator('.modal').innerText();
+    expect(bindText).toContain('Attack / brace');
+    expect(bindText).toContain('Dash');
+    for (const gone of ['Snack', 'Power', 'Interact', 'Blueprints', 'Citizens', 'Tide Chart']) {
+      expect(bindText).not.toContain(gone);
+    }
     expect(errors, 'no page errors').toEqual([]);
   });
 });

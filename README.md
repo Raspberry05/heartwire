@@ -20,7 +20,11 @@ Open **Settings → Controllers**. The live check shows every pad the browser re
 
 The Spindle no longer sits in the middle. It drifts around the arena, dives at players, shifts to new spots with a burst, and cycles rings, double-armed spirals, side curtains, fans, sweeping beams, and an even petal bloom. Volleys are built rather than random so they can be read and mirrored: rings open where each body stands, curtains cut a window at each body's height, fans aim at where you are, and spirals and bursts are symmetric either side of the Spindle. Every pattern is followed by a quiet beat with only slow aimed pairs, so there is always a window to reposition. With three or four bodies on pads the counts and pacing tighten.
 
-Difficulty ramps continuously with the Spindle's health bar rather than stepping at the phase lines: bullet counts, speeds, spiral arms and boss drift rise smoothly from a gentle warm-up at full health to the densest volleys at the end, the pause between patterns shortens, and patterns unlock as the bar drops (cross beams around 16% damage, bloom at 34%, dives at 50%, curtains at 64%, with double curtains, diagonal beams and three-arm spirals in the final stretch). The named phases (WEAVE, SNARE, UNRAVEL) are milestones for the banner and HUD label only.
+The Spindle's bar is 3960 health, and grows 35% for each extra body beyond two (four bodies: 6732). Difficulty ramps continuously with the bar rather than stepping: bullet counts, speeds, spiral arms and boss drift rise smoothly from a gentle warm-up at full health to the densest volleys at the end, and the pause between patterns shortens.
+
+Six named acts open as the bar falls, each with a banner, a short screen-clearing breath and a new pattern: **WEAVE** (fresh; ring, fan, shift, single-arm spiral), **SNARE** at 16% damage (cross beams), **TANGLE** at 34% (bloom, twin spirals), **UNRAVEL** at 50% (dives, double rings), **SEVER** at 64% (side curtains), **UNSPOOL** at 82% (diagonal 2-arm beams, double curtains, three-arm spirals, heavy patterns weighted up).
+
+Green motes are the only pickup: walk into one and the shared heart heals 12 — there is no eat, power or interact button. Every cut knot drops one, and the Spindle sheds one at each 8% of health lost (ten-second life). Leaving them keeps the heart low, which keeps the cord's damage multiplier high. Only movement, attack/brace and dash are bound in Settings.
 
 ## Controls
 
