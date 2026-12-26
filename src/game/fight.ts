@@ -1,0 +1,1091 @@
+// HEARTWIRE fight. The only weapon is the cord between players.
+// An enemy takes damage when it sits on that cord — hardest at the middle.
+// Health is shared. The lower it falls, the hotter the cord cuts.
+
+import type { AudioEngine } from './audio';
+import { rumblePad, type Controls } from './controls';
+import { renderTune } from './settings';
+import { TAU, angleTo, clamp, damp, dist, lerp, mixHex, rand, rgba } from './util';
+
+interface FightHost {
+  controls: Controls;
+  audio: AudioEngine;
+}
+
+const CX = 800;
+const CY = 450;
+const ARENA_R = 392;
+const SPEED = 268;
+const DASH_SPEED = 760;
+const DASH_TIME = 0.15;
+const DASH_CD = 0.46;
+const DASH_INV = 0.2;
+const HURT_INV = 0.45;
+const BOSS_HP = 1280;
+
+export interface Fighter {
+  slot: number;
+  name: string;
+  color: string;
+  x: number;
+  y: number;
+  facing: number;
+  dashT: number;
+  dashCd: number;
+  dashX: number;
+  dashY: number;
+  iframes: number;
+  brace: boolean;
+  blink: number;
+}
+
+interface Knot {
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  r: number;
+  vx: number;
+  vy: number;
+  tick: number;
+  flash: number;
+}
+
+interface Mote {
+  x: number;
+  y: number;
+  life: number;
+}
+
+interface Bullet {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  dmg: number;
+  life: number;
+  color: string;
+}
+
+interface Beam {
+  angle: number;
+  delay: number;
+  active: number;
+  width: number;
+  dmg: number;
+  spin: number;
+}
+
+interface RingTell {
+  delay: number;
+  count: number;
+  speed: number;
+  gap: number;
+  dmg: number;
+}
+
+interface FanTell {
+  delay: number;
+  angle: number;
+  count: number;
+  spread: number;
+  speed: number;
+  dmg: number;
+}
+
+interface FloatText {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  life: number;
+}
+
+export interface FightHud {
+  hp: number;
+  maxHp: number;
+  mult: number;
+  wounded: boolean;
+  bossHp: number;
+  bossMax: number;
+  bossName: string;
+  phaseLabel: string;
+  coach: string;
+  mode: 'teach' | 'boss' | 'won' | 'lost';
+  time: number;
+  hits: number;
+  peak: number;
+  lowest: number;
+  players: { name: string; color: string; bracing: boolean }[];
+}
+
+export function cordMultiplier(hpPct: number): number {
+  const missing = 1 - clamp(hpPct, 0, 1);
+  return 1 + missing * 0.55 + missing * missing * 2.7;
+}
+
+export function distToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): { dist: number; t: number } {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const ab2 = abx * abx + aby * aby || 1;
+  const t = clamp(((px - ax) * abx + (py - ay) * aby) / ab2, 0, 1);
+  const cx = ax + abx * t;
+  const cy = ay + aby * t;
+  return { dist: Math.hypot(px - cx, py - cy), t };
+}
+
+export function sweetFactor(t: number): number {
+  return clamp(1 - Math.abs(t - 0.5) * 1.35, 0.32, 1);
+}
+
+type Anchor = { x: number; y: number; color: string; name: string; brace?: boolean };
+
+export class Fight {
+  t = 0;
+  mode: 'teach' | 'boss' | 'won' | 'lost' = 'teach';
+  hp = 100;
+  maxHp = 100;
+  players: Fighter[] = [];
+  echo = { x: 800, y: 230, on: true };
+  knots: Knot[] = [];
+  motes: Mote[] = [];
+  bullets: Bullet[] = [];
+  beams: Beam[] = [];
+  rings: RingTell[] = [];
+  fans: FanTell[] = [];
+  floats: FloatText[] = [];
+  boss = {
+    x: CX,
+    y: CY,
+    hp: BOSS_HP,
+    maxHp: BOSS_HP,
+    phase: 0,
+    pattern: 'rest',
+    timer: 1.2,
+    angle: 0,
+    flash: 0,
+    lockX: CX,
+    lockY: CY,
+    diveT: 0,
+    diveX: 0,
+    diveY: 0,
+    r: 36,
+    tick: 0,
+  };
+  shake = 0;
+  banner = 'PUT THEM BETWEEN YOU';
+  bannerT = 2.8;
+  coach = 'The bright diamond is the blade. Stand so it crosses a knot.';
+  hits = 0;
+  peak = 1;
+  lowest = 1;
+  quiet = 0;
+  teachTime = 0;
+  spiralAngle = 0;
+  spiralOn = 0;
+  curtainSide = 1;
+  resultTime = 0;
+  private taught = false;
+
+  constructor(private game: FightHost) {
+    this.syncPlayers(true);
+    this.spawnTeach();
+  }
+
+  get multiplier(): number {
+    return cordMultiplier(this.hp / this.maxHp);
+  }
+
+  hud(): FightHud {
+    const phaseLabel = this.mode === 'teach' ? 'THE KNOTS' : this.mode === 'won' ? 'THE CORD HELD' : this.mode === 'lost' ? 'THE CORD SNAPPED' : this.boss.phase === 0 ? 'WEAVE' : this.boss.phase === 1 ? 'SNARE' : 'UNRAVEL';
+    return {
+      hp: this.hp,
+      maxHp: this.maxHp,
+      mult: this.multiplier,
+      wounded: this.hp / this.maxHp < 0.45,
+      bossHp: Math.max(0, this.boss.hp),
+      bossMax: this.boss.maxHp,
+      bossName: 'THE SPINDLE',
+      phaseLabel,
+      coach: this.coach,
+      mode: this.mode,
+      time: this.t,
+      hits: this.hits,
+      peak: this.peak,
+      lowest: this.lowest,
+      players: this.players.map((p) => ({ name: p.name, color: p.color, bracing: p.brace })),
+    };
+  }
+
+  retry(): void {
+    this.mode = this.taught ? 'boss' : 'teach';
+    this.hp = this.maxHp;
+    this.bullets = [];
+    this.beams = [];
+    this.rings = [];
+    this.fans = [];
+    this.knots = [];
+    this.motes = [];
+    this.floats = [];
+    this.boss.hp = BOSS_HP;
+    this.boss.phase = 0;
+    this.boss.pattern = 'rest';
+    this.boss.timer = 1.1;
+    this.boss.x = CX;
+    this.boss.y = CY;
+    this.boss.flash = 0;
+    this.boss.tick = 0;
+    this.quiet = 0;
+    this.shake = 0;
+    this.resultTime = 0;
+    this.bannerT = 2.2;
+    if (this.mode === 'teach') {
+      this.teachTime = 0;
+      this.spawnTeach();
+      this.banner = 'PUT THEM BETWEEN YOU';
+      this.coach = 'The bright diamond is the blade. Stand so it crosses a knot.';
+    } else {
+      this.banner = 'THE SPINDLE REFORMS';
+      this.coach = 'Same heart. Same cord. Cut it where the diamond sits.';
+      this.game.audio.play('phase');
+    }
+  }
+
+  private spawnTeach(): void {
+    this.knots = [];
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * TAU + 0.4;
+      this.knots.push({
+        x: CX + Math.cos(a) * 250,
+        y: CY + Math.sin(a) * 180,
+        hp: 42,
+        maxHp: 42,
+        r: 22,
+        vx: Math.cos(a + Math.PI) * 28,
+        vy: Math.sin(a + Math.PI) * 22,
+        tick: 0,
+        flash: 0,
+      });
+    }
+  }
+
+  syncPlayers(initial = false): void {
+    const want = this.game.controls.joined();
+    const keep = new Set(want.map((s) => s.slot));
+    this.players = this.players.filter((p) => keep.has(p.slot));
+    want.forEach((s, i) => {
+      if (this.players.some((p) => p.slot === s.slot)) {
+        const p = this.players.find((x) => x.slot === s.slot)!;
+        p.name = s.name;
+        p.color = s.color;
+        return;
+      }
+      const ang = -Math.PI / 2 + i * 0.7;
+      this.players.push({
+        slot: s.slot,
+        name: s.name,
+        color: s.color,
+        x: initial && s.slot === 0 ? 800 : CX + Math.cos(ang) * 150,
+        y: initial && s.slot === 0 ? 640 : CY + Math.sin(ang) * 110,
+        facing: 1,
+        dashT: 0,
+        dashCd: 0,
+        dashX: 0,
+        dashY: 0,
+        iframes: initial ? 0.4 : 0.8,
+        brace: false,
+        blink: 1 + i,
+      });
+    });
+    this.echo.on = this.players.length < 2;
+  }
+
+  update(dt: number): void {
+    if (this.mode === 'won' || this.mode === 'lost') {
+      this.resultTime += dt;
+      this.floats.forEach((f) => (f.life -= dt));
+      this.floats = this.floats.filter((f) => f.life > 0);
+      return;
+    }
+    this.t += dt;
+    this.bannerT = Math.max(0, this.bannerT - dt);
+    this.shake = Math.max(0, this.shake - dt * 28);
+    this.peak = Math.max(this.peak, this.multiplier);
+    this.lowest = Math.min(this.lowest, this.hp / this.maxHp);
+    this.syncPlayers();
+    this.updatePlayers(dt);
+    this.updateEcho(dt);
+    this.updateKnots(dt);
+    this.updateMotes(dt);
+    this.applyCords(dt);
+    if (this.mode === 'teach') this.updateTeach(dt);
+    else this.updateBoss(dt);
+    this.updateBullets(dt);
+    this.updateBeams(dt);
+    this.floats.forEach((f) => {
+      f.life -= dt;
+      f.y -= 28 * dt;
+    });
+    this.floats = this.floats.filter((f) => f.life > 0);
+    if (this.mode === 'boss' && this.boss.hp <= 0) this.win();
+    if (this.hp <= 0) this.lose();
+    this.game.audio.setIntensity(1 - this.hp / this.maxHp);
+  }
+
+  private updatePlayers(dt: number): void {
+    for (const p of this.players) {
+      const frame = this.game.controls.frame(p.slot);
+      p.dashCd = Math.max(0, p.dashCd - dt);
+      p.iframes = Math.max(0, p.iframes - dt);
+      p.blink -= dt;
+      if (p.blink < -0.12) p.blink = rand(2.2, 4.2);
+      p.brace = frame.attackHeld && p.dashT <= 0;
+      if (frame.dashPressed && p.dashCd <= 0) {
+        let dx = frame.moveX;
+        let dy = frame.moveY;
+        if (dx === 0 && dy === 0) {
+          dx = p.facing;
+          dy = 0;
+        }
+        const m = Math.hypot(dx, dy) || 1;
+        p.dashX = dx / m;
+        p.dashY = dy / m;
+        p.dashT = DASH_TIME;
+        p.dashCd = DASH_CD;
+        p.iframes = Math.max(p.iframes, DASH_INV);
+        this.game.audio.play('dash');
+      }
+      if (p.dashT > 0) {
+        p.dashT -= dt;
+        p.x += p.dashX * DASH_SPEED * dt;
+        p.y += p.dashY * DASH_SPEED * dt;
+      } else if (frame.moveX || frame.moveY) {
+        const slow = p.brace ? 0.5 : 1;
+        p.x += frame.moveX * SPEED * slow * dt;
+        p.y += frame.moveY * SPEED * slow * dt;
+        if (frame.moveX) p.facing = Math.sign(frame.moveX);
+      }
+      this.clampArena(p);
+    }
+  }
+
+  private clampArena(p: { x: number; y: number }): void {
+    const dx = p.x - CX;
+    const dy = p.y - CY;
+    const d = Math.hypot(dx, dy);
+    const max = ARENA_R - 18;
+    if (d > max) {
+      p.x = CX + (dx / d) * max;
+      p.y = CY + (dy / d) * max;
+    }
+  }
+
+  private updateEcho(dt: number): void {
+    if (!this.echo.on || !this.players[0]) return;
+    const p = this.players[0];
+    const focus = this.mode === 'boss' ? this.boss : this.knots[0] ?? { x: CX, y: CY };
+    const ang = angleTo(focus.x, focus.y, p.x, p.y) + Math.PI;
+    const tx = focus.x + Math.cos(ang) * 210;
+    const ty = focus.y + Math.sin(ang) * 160;
+    this.echo.x = damp(this.echo.x, tx, 7, dt);
+    this.echo.y = damp(this.echo.y, ty, 7, dt);
+    this.clampArena(this.echo);
+  }
+
+  private anchors(): Anchor[] {
+    const humans: Anchor[] = this.players.map((p) => ({ x: p.x, y: p.y, color: p.color, name: p.name, brace: p.brace }));
+    if (humans.length >= 2) return humans;
+    if (!humans[0]) return [];
+    return [humans[0], { x: this.echo.x, y: this.echo.y, color: '#d7c4ff', name: 'Echo', brace: false }];
+  }
+
+  private cords(): [Anchor, Anchor][] {
+    const a = this.anchors();
+    const out: [Anchor, Anchor][] = [];
+    for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) out.push([a[i], a[j]]);
+    return out;
+  }
+
+  private applyCords(dt: number): void {
+    const cords = this.cords();
+    if (!cords.length) return;
+    const mult = this.multiplier;
+    let bossHits: number[] = [];
+    const cut = (ent: { x: number; y: number; r: number; hp: number; tick: number }, kind: 'knot' | 'boss') => {
+      let best = 0;
+      const extras: number[] = [];
+      for (const [a, b] of cords) {
+        const hit = distToSegment(ent.x, ent.y, a.x, a.y, b.x, b.y);
+        const width = 20 + (a.brace || b.brace ? 12 : 0) + ent.r * 0.35;
+        if (hit.dist > width) continue;
+        const sweet = sweetFactor(hit.t);
+        const brace = a.brace || b.brace ? 1.32 : 1;
+        const dmg = 16 * sweet * brace * mult;
+        extras.push(dmg);
+        if (dmg > best) best = dmg;
+      }
+      if (best <= 0) return 0;
+      extras.sort((x, y) => y - x);
+      const total = kind === 'boss' ? extras[0] + extras.slice(1).reduce((s, n) => s + n * 0.35, 0) : extras[0];
+      ent.tick -= dt;
+      if (ent.tick > 0) return 0;
+      ent.tick = 0.15;
+      ent.hp -= total;
+      this.quiet = 0;
+      if (kind === 'boss') bossHits.push(total);
+      if (renderTune.density > 0.5 && Math.random() < renderTune.density) {
+        this.floats.push({ x: ent.x + rand(-10, 10), y: ent.y - 20, text: `${Math.round(total)}`, color: mult > 1.8 ? '#ff8f84' : '#ffe08a', life: 0.45 });
+      }
+      return total;
+    };
+    for (const k of this.knots) {
+      const dealt = cut(k, 'knot');
+      if (dealt) k.flash = 0.12;
+    }
+    if (this.mode === 'boss') {
+      const dealt = cut(this.boss, 'boss');
+      if (dealt) {
+        this.boss.flash = 0.1;
+        this.game.audio.play('cut');
+      }
+    }
+    void bossHits;
+    this.knots = this.knots.filter((k) => {
+      if (k.hp > 0) return true;
+      this.game.audio.play('cut');
+      this.motes.push({ x: k.x, y: k.y, life: 8 });
+      this.floats.push({ x: k.x, y: k.y - 30, text: 'cut', color: '#fff4d6', life: 0.6 });
+      return false;
+    });
+  }
+
+  private updateKnots(dt: number): void {
+    for (const k of this.knots) {
+      k.flash = Math.max(0, k.flash - dt);
+      k.x += k.vx * dt;
+      k.y += k.vy * dt;
+      const dx = CX - k.x;
+      const dy = CY - k.y;
+      const d = Math.hypot(dx, dy) || 1;
+      k.vx = damp(k.vx, (dx / d) * 36, 1.5, dt);
+      k.vy = damp(k.vy, (dy / d) * 36, 1.5, dt);
+    }
+  }
+
+  private updateMotes(dt: number): void {
+    for (const m of this.motes) {
+      m.life -= dt;
+      for (const p of this.players) {
+        if (dist(p.x, p.y, m.x, m.y) < 28 && this.hp < this.maxHp) {
+          const heal = Math.min(12, this.maxHp - this.hp);
+          this.hp += heal;
+          m.life = 0;
+          this.floats.push({ x: p.x, y: p.y - 40, text: `+${heal}`, color: '#8be08a', life: 0.7 });
+          this.game.audio.play('heal');
+        }
+      }
+    }
+    this.motes = this.motes.filter((m) => m.life > 0);
+  }
+
+  private updateTeach(dt: number): void {
+    this.teachTime += dt;
+    if (this.knots.length === 0 || this.teachTime > 24) {
+      this.taught = true;
+      this.mode = 'boss';
+      this.banner = 'THE SPINDLE WAKES';
+      this.bannerT = 2.4;
+      this.coach = 'Keep the diamond on its heart. Dash through the pink. A wounded cord cuts harder.';
+      this.boss.timer = 1.3;
+      this.game.audio.play('phase');
+    }
+  }
+
+  private updateBoss(dt: number): void {
+    const b = this.boss;
+    b.flash = Math.max(0, b.flash - dt);
+    b.angle += dt * (0.35 + b.phase * 0.25);
+    const pct = b.hp / b.maxHp;
+    const phase = pct < 0.38 ? 2 : pct < 0.7 ? 1 : 0;
+    if (phase !== b.phase) {
+      b.phase = phase;
+      this.banner = phase === 1 ? 'SNARE' : 'UNRAVEL';
+      this.bannerT = 1.8;
+      this.coach = phase === 1 ? 'It aims where you stand. The tell is a promise — dash through it.' : 'Unravel. Low heart, high cut. Do not let the curtains close.';
+      this.game.audio.play('phase');
+      this.bullets = this.bullets.filter((bl) => bl.life < 1.2);
+    }
+    b.timer -= dt;
+    if (b.pattern === 'rest' && b.timer <= 0) this.beginPattern();
+    else if (b.pattern === 'spiral') this.tickSpiral(dt);
+    else if (b.pattern === 'dive') this.tickDive(dt);
+    else if (b.pattern !== 'rest' && b.timer <= 0) b.pattern = 'rest';
+
+    this.rings = this.rings.filter((r) => {
+      r.delay -= dt;
+      if (r.delay > 0) return true;
+      this.fireRing(r);
+      return false;
+    });
+    this.fans = this.fans.filter((f) => {
+      f.delay -= dt;
+      if (f.delay > 0) return true;
+      this.fireFan(f);
+      return false;
+    });
+    if (dist(b.x, b.y, CX, CY) > 8 && b.pattern !== 'dive') {
+      b.x = damp(b.x, CX, 2.2, dt);
+      b.y = damp(b.y, CY, 2.2, dt);
+    }
+    this.quiet += dt;
+    if (this.quiet > 5.5 && this.bannerT <= 0) this.coach = 'The diamond is the middle of the cord. Put the Spindle between you.';
+  }
+
+  private beginPattern(): void {
+    const b = this.boss;
+    const phase = b.phase;
+    const pool = phase === 0 ? ['ring', 'spiral', 'ring'] : phase === 1 ? ['fan', 'cross', 'ring', 'spiral'] : ['curtain', 'fan', 'cross', 'dive', 'ring'];
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    b.pattern = pick;
+    if (pick === 'ring') {
+      const far = this.farthestPlayer();
+      this.rings.push({ delay: 0.62, count: phase === 2 ? 20 : 14, speed: 200 + phase * 30, gap: angleTo(b.x, b.y, far.x, far.y), dmg: 8 });
+      b.timer = 0.7;
+      b.pattern = 'rest';
+    } else if (pick === 'spiral') {
+      this.spiralOn = phase === 2 ? 2.1 : 1.7;
+      this.spiralAngle = Math.random() * TAU;
+      b.timer = this.spiralOn;
+    } else if (pick === 'fan') {
+      for (const p of this.players) {
+        this.fans.push({ delay: 0.48, angle: angleTo(b.x, b.y, p.x, p.y), count: 5, spread: 0.55, speed: 300 + phase * 24, dmg: 7 });
+      }
+      b.timer = 0.55;
+      b.pattern = 'rest';
+    } else if (pick === 'cross') {
+      this.beams.push({ angle: b.angle, delay: 0.7, active: 0.52, width: 28, dmg: 14, spin: phase === 2 ? 0.8 : 0.35 });
+      b.timer = 0.75;
+      b.pattern = 'rest';
+    } else if (pick === 'curtain') {
+      this.curtainSide *= -1;
+      const gap = CY + rand(-80, 80);
+      for (let i = 0; i < 11; i++) {
+        const y = 150 + i * 58;
+        if (Math.abs(y - gap) < 78) continue;
+        this.bullets.push({
+          x: this.curtainSide < 0 ? 180 : 1420,
+          y,
+          vx: this.curtainSide * 210,
+          vy: 0,
+          r: 12,
+          dmg: 8,
+          life: 6,
+          color: '#ff7eb6',
+        });
+      }
+      b.timer = 0.4;
+      b.pattern = 'rest';
+    } else if (pick === 'dive') {
+      const p = this.nearestPlayer();
+      b.lockX = p.x;
+      b.lockY = p.y;
+      b.diveT = 0.55;
+      b.timer = 0.95;
+      b.pattern = 'dive';
+    }
+  }
+
+  private tickSpiral(dt: number): void {
+    this.spiralOn -= dt;
+    this.spiralAngle += dt * 2.4;
+    if (Math.random() < dt / 0.09) {
+      const a = this.spiralAngle;
+      this.bullets.push({
+        x: this.boss.x + Math.cos(a) * 40,
+        y: this.boss.y + Math.sin(a) * 40,
+        vx: Math.cos(a) * 175,
+        vy: Math.sin(a) * 175,
+        r: 9,
+        dmg: 6,
+        life: 5,
+        color: '#e28bff',
+      });
+    }
+    if (this.spiralOn <= 0) this.boss.pattern = 'rest';
+  }
+
+  private tickDive(dt: number): void {
+    const b = this.boss;
+    b.diveT -= dt;
+    if (b.diveT > 0) return;
+    const dx = b.lockX - b.x;
+    const dy = b.lockY - b.y;
+    const d = Math.hypot(dx, dy) || 1;
+    b.x += (dx / d) * 540 * dt;
+    b.y += (dy / d) * 540 * dt;
+    for (const p of this.players) {
+      if (dist(p.x, p.y, b.x, b.y) < 48) this.hurtPlayer(p, 10);
+    }
+    if (dist(b.x, b.y, b.lockX, b.lockY) < 16 || b.timer <= 0) {
+      b.pattern = 'rest';
+      b.timer = 0.45;
+    }
+  }
+
+  private fireRing(r: RingTell): void {
+    for (let i = 0; i < r.count; i++) {
+      const a = (i / r.count) * TAU;
+      if (Math.abs(Math.atan2(Math.sin(a - r.gap), Math.cos(a - r.gap))) < 0.42) continue;
+      this.bullets.push({
+        x: this.boss.x + Math.cos(a) * 36,
+        y: this.boss.y + Math.sin(a) * 36,
+        vx: Math.cos(a) * r.speed,
+        vy: Math.sin(a) * r.speed,
+        r: 10,
+        dmg: r.dmg,
+        life: 5.5,
+        color: '#ff8fbf',
+      });
+    }
+    this.game.audio.play('phase');
+  }
+
+  private fireFan(f: FanTell): void {
+    for (let i = 0; i < f.count; i++) {
+      const a = f.angle + (i - (f.count - 1) / 2) * (f.spread / f.count);
+      this.bullets.push({
+        x: this.boss.x + Math.cos(a) * 34,
+        y: this.boss.y + Math.sin(a) * 34,
+        vx: Math.cos(a) * f.speed,
+        vy: Math.sin(a) * f.speed,
+        r: 9,
+        dmg: f.dmg,
+        life: 4.5,
+        color: '#ffb0d0',
+      });
+    }
+  }
+
+  private updateBullets(dt: number): void {
+    const next: Bullet[] = [];
+    for (const b of this.bullets) {
+      b.life -= dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      if (b.life <= 0 || dist(b.x, b.y, CX, CY) > ARENA_R + 50) continue;
+      let hit = false;
+      for (const p of this.players) {
+        if (dist(p.x, p.y, b.x, b.y) < b.r + 14) {
+          hit = true;
+          this.hurtPlayer(p, b.dmg);
+        }
+      }
+      if (!hit) next.push(b);
+    }
+    this.bullets = next;
+  }
+
+  private updateBeams(dt: number): void {
+    this.beams = this.beams.filter((beam) => {
+      beam.angle += beam.spin * dt;
+      if (beam.delay > 0) {
+        beam.delay -= dt;
+        return true;
+      }
+      beam.active -= dt;
+      if (beam.active <= 0) return false;
+      for (const p of this.players) {
+        const rel = Math.atan2(p.y - this.boss.y, p.x - this.boss.x);
+        for (let k = 0; k < 4; k++) {
+          const a = beam.angle + (k * Math.PI) / 2;
+          const diff = Math.atan2(Math.sin(rel - a), Math.cos(rel - a));
+          const along = dist(p.x, p.y, this.boss.x, this.boss.y);
+          if (Math.abs(diff) < 0.09 && along < 430 && along > 36) this.hurtPlayer(p, beam.dmg * dt * 3.2);
+        }
+      }
+      return true;
+    });
+  }
+
+  private hurtPlayer(p: Fighter, amount: number): void {
+    if (p.iframes > 0 || this.hp <= 0 || this.mode === 'won' || this.mode === 'lost') return;
+    const dmg = Math.max(1, Math.round(amount));
+    this.hp = Math.max(0, this.hp - dmg);
+    p.iframes = HURT_INV;
+    this.hits += 1;
+    this.shake = Math.min(10, this.shake + 5);
+    this.floats.push({ x: p.x, y: p.y - 46, text: `-${dmg}`, color: '#ffb0a6', life: 0.6 });
+    this.game.audio.play('hurt');
+    if (renderTune.rumble) {
+      const pad = p.slot === 0 ? this.game.controls.lumiPad : this.game.controls.slots[p.slot]?.padIndex ?? null;
+      rumblePad(pad, 90, 0.45, 0.6);
+    }
+  }
+
+  private win(): void {
+    this.mode = 'won';
+    this.boss.hp = 0;
+    this.banner = 'THE CORD HELD';
+    this.bannerT = 99;
+    this.coach = 'You cut it from the inside.';
+    this.game.audio.play('win');
+    this.saveBest();
+  }
+
+  private lose(): void {
+    this.mode = 'lost';
+    this.hp = 0;
+    this.banner = 'THE CORD SNAPPED';
+    this.bannerT = 99;
+    this.coach = 'The heart broke before the Spindle did. The cut is still yours to finish.';
+    this.game.audio.play('snap');
+  }
+
+  private saveBest(): void {
+    try {
+      const prev = Number(localStorage.getItem('heartwire_best') || 0);
+      if (!prev || this.t < prev) localStorage.setItem('heartwire_best', String(Math.round(this.t)));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private nearestPlayer(): Fighter {
+    let best = this.players[0];
+    let bd = Infinity;
+    for (const p of this.players) {
+      const d = dist(p.x, p.y, this.boss.x, this.boss.y);
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  private farthestPlayer(): Fighter {
+    let best = this.players[0];
+    let bd = -1;
+    for (const p of this.players) {
+      const d = dist(p.x, p.y, this.boss.x, this.boss.y);
+      if (d > bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  render(ctx: CanvasRenderingContext2D): void {
+    const t = this.t;
+    this.drawArena(ctx, t);
+    this.drawTelegraphs(ctx, t);
+    this.drawCords(ctx, t, false);
+    if (this.mode !== 'teach') this.drawBoss(ctx, t);
+    for (const k of this.knots) this.drawKnot(ctx, k, t);
+    for (const m of this.motes) this.drawMote(ctx, m, t);
+    if (this.echo.on && this.players.length < 2) this.drawEcho(ctx, t);
+    for (const p of this.players) this.drawFighter(ctx, p, t);
+    this.drawCords(ctx, t, true);
+    this.drawBullets(ctx);
+    this.drawFloats(ctx);
+    if (this.hp / this.maxHp < 0.34 && this.mode === 'boss') {
+      const pulse = 0.16 + 0.1 * Math.sin(t * 7);
+      const g = ctx.createRadialGradient(CX, CY, 180, CX, CY, 620);
+      g.addColorStop(0, 'rgba(255,70,90,0)');
+      g.addColorStop(1, `rgba(255,60,80,${pulse})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 1600, 900);
+    }
+    if (this.bannerT > 0) {
+      ctx.save();
+      ctx.globalAlpha = clamp(this.bannerT, 0, 1);
+      ctx.font = '700 42px Fredoka, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fff4d6';
+      ctx.strokeStyle = 'rgba(6,10,24,0.8)';
+      ctx.lineWidth = 8;
+      ctx.strokeText(this.banner, 800, 148);
+      ctx.fillText(this.banner, 800, 148);
+      ctx.restore();
+    }
+  }
+
+  private drawArena(ctx: CanvasRenderingContext2D, t: number): void {
+    const g = ctx.createRadialGradient(CX, CY, 80, CX, CY, 700);
+    g.addColorStop(0, '#1a1030');
+    g.addColorStop(0.55, '#120a22');
+    g.addColorStop(1, '#07060f');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 1600, 900);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 210, 140, 0.28)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(CX, CY, ARENA_R, 0, TAU);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(127, 233, 255, 0.08)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(CX, CY, ARENA_R - 28, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+    if (renderTune.density > 0.4) {
+      for (let i = 0; i < 18; i++) {
+        const a = t * 0.15 + i;
+        ctx.fillStyle = 'rgba(255,255,255,0.15)';
+        ctx.beginPath();
+        ctx.arc(CX + Math.cos(a) * (120 + (i % 5) * 40), CY + Math.sin(a * 1.3) * (80 + (i % 4) * 30), 1.4, 0, TAU);
+        ctx.fill();
+      }
+    }
+  }
+
+  private drawTelegraphs(ctx: CanvasRenderingContext2D, t: number): void {
+    for (const r of this.rings) {
+      const prog = clamp(1 - r.delay / 0.62, 0, 1);
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 180, 90, ${0.35 + prog * 0.45})`;
+      ctx.setLineDash([10, 8]);
+      ctx.lineDashOffset = -t * 40;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(this.boss.x, this.boss.y, 70 + prog * 40, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+    for (const f of this.fans) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 90, 110, 0.75)';
+      ctx.lineWidth = 3;
+      for (let i = 0; i < f.count; i++) {
+        const a = f.angle + (i - (f.count - 1) / 2) * (f.spread / f.count);
+        ctx.beginPath();
+        ctx.moveTo(this.boss.x, this.boss.y);
+        ctx.lineTo(this.boss.x + Math.cos(a) * 280, this.boss.y + Math.sin(a) * 280);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    for (const beam of this.beams) {
+      if (beam.delay <= 0) continue;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 70, 90, 0.45)';
+      ctx.lineWidth = beam.width;
+      for (let k = 0; k < 4; k++) {
+        const a = beam.angle + (k * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.moveTo(this.boss.x, this.boss.y);
+        ctx.lineTo(this.boss.x + Math.cos(a) * 460, this.boss.y + Math.sin(a) * 460);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    if (this.boss.pattern === 'dive' && this.boss.diveT > 0) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 80, 90, 0.8)';
+      ctx.setLineDash([8, 8]);
+      ctx.lineWidth = 16;
+      ctx.beginPath();
+      ctx.moveTo(this.boss.x, this.boss.y);
+      ctx.lineTo(this.boss.lockX, this.boss.lockY);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  private drawCords(ctx: CanvasRenderingContext2D, t: number, gemsOnly: boolean): void {
+    const mult = this.multiplier;
+    const hot = clamp((mult - 1) / 2.4, 0, 1);
+    const color = hot < 0.45 ? mixHex('#7fe9ff', '#ffe08a', hot / 0.45) : mixHex('#ffe08a', '#ff6d7a', (hot - 0.45) / 0.55);
+    const width = lerp(14, 5, 1 - this.hp / this.maxHp);
+    for (const [a, b] of this.cords()) {
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      if (!gemsOnly) {
+        ctx.save();
+        ctx.strokeStyle = rgba(color, 0.35);
+        ctx.lineWidth = width + 8;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        const pulse = 1 + Math.sin(t * (4 + hot * 6)) * 0.08;
+        ctx.save();
+        ctx.fillStyle = '#fff8e8';
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(mx, my - 16 * pulse);
+        ctx.lineTo(mx + 11 * pulse, my);
+        ctx.lineTo(mx, my + 16 * pulse);
+        ctx.lineTo(mx - 11 * pulse, my);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  private drawBoss(ctx: CanvasRenderingContext2D, t: number): void {
+    const b = this.boss;
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    ctx.rotate(b.angle);
+    ctx.strokeStyle = b.flash > 0 ? '#fff' : 'rgba(255, 180, 210, 0.85)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 58, 0, TAU);
+    ctx.stroke();
+    ctx.rotate(-b.angle * 1.7);
+    ctx.strokeStyle = 'rgba(192, 164, 255, 0.7)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 40, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = '#1a0c18';
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 26, 0, TAU);
+    ctx.fill();
+    const look = this.players[0] ? angleTo(b.x, b.y, this.players[0].x, this.players[0].y) : 0;
+    ctx.fillStyle = '#ffd0e0';
+    ctx.beginPath();
+    ctx.arc(b.x + Math.cos(look) * 6, b.y + Math.sin(look) * 6, 7, 0, TAU);
+    ctx.fill();
+    const pct = clamp(b.hp / b.maxHp, 0, 1);
+    ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 74, -Math.PI / 2, -Math.PI / 2 + TAU);
+    ctx.stroke();
+    ctx.strokeStyle = pct < 0.38 ? '#ff6d7a' : '#ffe08a';
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 74, -Math.PI / 2, -Math.PI / 2 + TAU * pct);
+    ctx.stroke();
+    void t;
+  }
+
+  private drawKnot(ctx: CanvasRenderingContext2D, k: Knot, t: number): void {
+    ctx.save();
+    ctx.translate(k.x, k.y);
+    ctx.rotate(t + k.x);
+    ctx.fillStyle = k.flash > 0 ? '#fff' : '#c9a6ff';
+    ctx.beginPath();
+    ctx.moveTo(0, -k.r);
+    ctx.lineTo(k.r * 0.7, 0);
+    ctx.lineTo(0, k.r);
+    ctx.lineTo(-k.r * 0.7, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawMote(ctx: CanvasRenderingContext2D, m: Mote, t: number): void {
+    ctx.fillStyle = '#8be08a';
+    ctx.beginPath();
+    ctx.arc(m.x, m.y + Math.sin(t * 4) * 3, 7, 0, TAU);
+    ctx.fill();
+  }
+
+  private drawEcho(ctx: CanvasRenderingContext2D, t: number): void {
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    ctx.strokeStyle = '#d7c4ff';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 5]);
+    ctx.lineDashOffset = -t * 20;
+    ctx.beginPath();
+    ctx.arc(this.echo.x, this.echo.y, 16, 0, TAU);
+    ctx.stroke();
+    ctx.fillStyle = '#d7c4ff';
+    ctx.font = '700 13px Nunito, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('ECHO', this.echo.x, this.echo.y - 26);
+    ctx.restore();
+  }
+
+  private drawFighter(ctx: CanvasRenderingContext2D, p: Fighter, t: number): void {
+    ctx.save();
+    if (p.iframes > 0 && p.dashT <= 0) ctx.globalAlpha = Math.floor(p.iframes * 18) % 2 === 0 ? 0.45 : 1;
+    if (p.dashT > 0) {
+      ctx.globalAlpha = 0.3;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x - p.dashX * 18, p.y - p.dashY * 18, 12, 0, TAU);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y + 16, 16, 6, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y + (p.brace ? 4 : 0), p.brace ? 13 : 15, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#1a1020';
+    ctx.beginPath();
+    ctx.arc(p.x - 4, p.y - 1, 1.7, 0, TAU);
+    ctx.arc(p.x + 4, p.y - 1, 1.7, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#fff4d6';
+    ctx.font = '700 13px Nunito, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(p.name, p.x, p.y - 28);
+    ctx.restore();
+    void t;
+  }
+
+  private drawBullets(ctx: CanvasRenderingContext2D): void {
+    for (const b of this.bullets) {
+      ctx.fillStyle = b.color;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.beginPath();
+      ctx.arc(b.x - 2, b.y - 2, b.r * 0.35, 0, TAU);
+      ctx.fill();
+    }
+    for (const beam of this.beams) {
+      if (beam.delay > 0 || beam.active <= 0) continue;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 80, 110, 0.85)';
+      ctx.lineWidth = 10;
+      ctx.lineCap = 'round';
+      for (let k = 0; k < 4; k++) {
+        const a = beam.angle + (k * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.moveTo(this.boss.x, this.boss.y);
+        ctx.lineTo(this.boss.x + Math.cos(a) * 460, this.boss.y + Math.sin(a) * 460);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawFloats(ctx: CanvasRenderingContext2D): void {
+    ctx.font = '700 16px Fredoka, sans-serif';
+    ctx.textAlign = 'center';
+    for (const f of this.floats) {
+      ctx.globalAlpha = clamp(f.life * 2, 0, 1);
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, f.x, f.y);
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
+

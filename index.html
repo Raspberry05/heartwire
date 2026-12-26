@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HEARTWIRE — a shared-heart bullet hell</title>
+    <meta name="description" content="HEARTWIRE — up to four players, one heart, and a cord that cuts harder the more it breaks." />
+  </head>
+  <body>
+    <div id="viewport">
+      <div id="stage">
+        <canvas id="game" width="1600" height="900"></canvas>
+        <div id="ui">
+          <div id="title-screen" class="screen">
+            <p class="kicker">A FOUR-PLAYER BULLET HELL</p>
+            <h1>HEART<span>WIRE</span></h1>
+            <p class="tag">One heart. The blade is the space between you.</p>
+            <div class="actions">
+              <button id="btn-start" class="btn primary">Begin</button>
+              <button id="btn-how" class="btn ghost">How to play</button>
+              <button id="btn-settings" class="btn ghost">Settings</button>
+              <button id="btn-sound" class="btn ghost">Sound on</button>
+            </div>
+            <p class="foot">WASD or left stick · Dash Space / B · Brace J / X · Menu on a second pad joins · up to 4</p>
+          </div>
+          <div id="hud" class="hidden">
+            <div id="boss-wrap">
+              <div class="boss-top"><span id="boss-name">THE SPINDLE</span><span id="phase">WEAVE</span></div>
+              <div class="bar"><i id="boss-fill"></i></div>
+            </div>
+            <div id="heart-plate">
+              <div class="heart-top"><span>SHARED HEART</span><span id="heart-text">100 / 100</span></div>
+              <div class="bar heart"><i id="heart-fill"></i></div>
+              <div id="mult">STEADY CORD ×1.0</div>
+              <div id="party"></div>
+            </div>
+            <div id="coach"></div>
+          </div>
+          <div id="result" class="hidden"></div>
+          <div id="panel" class="hidden"></div>
+          <div id="toasts"></div>
+          <div id="fps" class="hidden"></div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
