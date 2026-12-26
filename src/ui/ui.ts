@@ -212,10 +212,12 @@ export class UI {
       this.panel.innerHTML = `<div class="modal">
         <h2>How the cord works</h2>
         <ul>
-          <li><b>The diamond is the blade.</b> Damage happens on the line between players, hardest in the middle. Put the Spindle between you.</li>
+          <li><b>The diamond is the blade.</b> Damage happens on the line between players, hardest in the middle. Put the Spindle between you — it roams, shifts, and dives, so keep chasing it.</li>
           <li><b>One heart.</b> A hit on anyone drains the shared cord. The lower it falls, the harder every cut.</li>
           <li><b>Dash the pink.</b> Space, Shift, or B. You are briefly untouchable. Hold attack or X to brace — slower, wider cord.</li>
-          <li><b>One keyboard, two bodies.</b> WASD moves Lux. Arrow keys move Nyx. You can move both at the same time, in different directions. Right Shift dashes Nyx. U braces Nyx.</li>
+          <li><b>One keyboard, two bodies.</b> WASD moves Lux. Arrow keys move Nyx. You can move both at the same time. Right Shift dashes Nyx. U braces Nyx.</li>
+          <li><b>One controller, two sticks.</b> Left stick is Lux. Right stick is Nyx. RB dashes Nyx, RT braces Nyx. A second controller takes its own body and the right stick stops steering Nyx.</li>
+          <li><b>The long end is quicker.</b> While you puppet both, the body farther from Lux moves faster. Close together, both walk at normal speed.</li>
           <li><b>Up to four.</b> A controller plays as Lux. Menu on another pad joins Vex or Sol. Hold View to let go. Turn the arrow body off in Settings if you want the Echo instead.</li>
           <li><b>Green motes</b> heal a little if you walk into them. Leave them if you want the cord to stay vicious.</li>
           <li>Online needs a relay this page does not have. This is couch co-op on one screen.</li>

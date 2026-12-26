@@ -255,6 +255,7 @@ export class Controls {
 
     this.watchJoins(gamepads);
     this.watchLeaves(gamepads, dt);
+    this.applySoloRightStick(gamepads);
     if (this.frames[0].moveX || this.frames[0].moveY || this.frames[0].attackHeld) {
       if (!this.padActive(gamepads, this.lumiPad)) this.lastDevice = 'keys';
     }
@@ -322,7 +323,7 @@ export class Controls {
         if (this.lumiPad == null) {
           this.lumiPad = gp.index;
           this.lastDevice = 'pad';
-          this.events.push({ type: 'pad-lumi', slot: 0, name: 'Lux', text: 'Controller connected — you’re playing as Lux. Menu on another pad joins a friend.' });
+          this.events.push({ type: 'pad-lumi', slot: 0, name: 'Lux', text: 'Left stick is Lux. Right stick is Nyx. Menu on another pad gives that friend their own body.' });
         }
       }
       if (start && this.lumiPad !== gp.index && !this.slots.some((s) => s.padIndex === gp.index)) {
@@ -367,7 +368,7 @@ export class Controls {
     if (input.mouseRPressed) f.powerPressed = true;
     const pad = this.padByIndex(gamepads, this.lumiPad);
     if (pad) {
-      this.mergePad(f, pad, true);
+      this.mergePad(f, pad, true, this.soloDualStick());
       this.lastDevice = 'pad';
     }
     this.normalize(f);
@@ -408,16 +409,50 @@ export class Controls {
     return f;
   }
 
-  private mergePad(f: ControlFrame, gp: Gamepad, lumi: boolean): void {
+  /** One pad, two bodies: left stick Lux, right stick Nyx. A second pad opts out. */
+  soloDualStick(): boolean {
+    if (this.lumiPad == null) return false;
+    const otherPad = this.slots.some((s) => s.slot > 0 && s.joined && s.padIndex != null && s.padIndex >= 0 && s.padIndex !== this.lumiPad);
+    return !otherPad;
+  }
+
+  private applySoloRightStick(gamepads: Gamepad[]): void {
+    if (!this.soloDualStick()) return;
+    const gp = this.padByIndex(gamepads, this.lumiPad);
+    if (!gp) return;
+    const rx = axis(gp, 2);
+    const ry = axis(gp, 3);
+    const nyx = this.slots[1];
+    if (nyx && !nyx.joined && Math.hypot(rx, ry) > 0.45) {
+      this.joinSlot(1, -1, 'buddy', 'Right stick moves Nyx. Left stick moves Lux.');
+    }
+    if (!nyx?.joined || (nyx.padIndex != null && nyx.padIndex >= 0)) return;
+    const f = this.frames[1];
+    if (Math.hypot(rx, ry) > DEAD) {
+      f.moveX = rx;
+      f.moveY = ry;
+    }
+    const latch = this.latch(gp.index);
+    if (edgeButton(gp, latch, 5)) f.dashPressed = true;
+    if (buttonDown(gp, 7)) f.attackHeld = true;
+    if (edgeButton(gp, latch, 7)) f.attackPressed = true;
+    this.frames[0].aimActive = false;
+    this.frames[0].aimX = 0;
+    this.frames[0].aimY = 0;
+    this.normalize(f);
+  }
+
+  private mergePad(f: ControlFrame, gp: Gamepad, lumi: boolean, splitSticks = false): void {
     const lx = axis(gp, 0);
     const ly = axis(gp, 1);
     const rx = axis(gp, 2);
     const ry = axis(gp, 3);
     if (Math.abs(lx) > DEAD) f.moveX += lx;
     if (Math.abs(ly) > DEAD) f.moveY += ly;
+    const skip = splitSticks ? new Set([5, 7]) : new Set<number>();
     const padMap = this.prefs.pad;
-    const down = (a: ActionId) => (padMap[a] ?? []).some((b) => buttonDown(gp, b));
-    const edge = (a: ActionId) => (padMap[a] ?? []).some((b) => edgeButton(gp, this.latch(gp.index), b));
+    const down = (a: ActionId) => (padMap[a] ?? []).some((b) => !skip.has(b) && buttonDown(gp, b));
+    const edge = (a: ActionId) => (padMap[a] ?? []).some((b) => !skip.has(b) && edgeButton(gp, this.latch(gp.index), b));
     if (down('moveLeft')) f.moveX -= 1;
     if (down('moveRight')) f.moveX += 1;
     if (down('moveUp')) f.moveY -= 1;
@@ -431,7 +466,7 @@ export class Controls {
     if (edge('snack')) f.snackPressed = true;
     if (edge('pause')) f.pausePressed = true;
     if (edge('map')) f.utilityPressed = true;
-    if (Math.hypot(rx, ry) > 0.38) {
+    if (!splitSticks && Math.hypot(rx, ry) > 0.38) {
       f.aimX = rx;
       f.aimY = ry;
       f.aimActive = true;

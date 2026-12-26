@@ -77,4 +77,177 @@ test.describe('HEARTWIRE', () => {
     expect(wounded.mult).toBeGreaterThan(2);
     expect(errors, 'no page errors').toEqual([]);
   });
+
+  test('one controller drives both bodies with its sticks, and the far end hurries', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.addInitScript(() => {
+      const buttons = Array.from({ length: 16 }, () => ({ pressed: false, touched: false, value: 0 }));
+      const axes = [0, 0, 0, 0];
+      const pad = { index: 0, id: 'Fake Xbox Pad (standard)', mapping: 'standard', connected: true, timestamp: 0, axes, buttons };
+      (window as any).__fakePad = { pad, axes, buttons };
+      Object.defineProperty(navigator, 'getGamepads', {
+        configurable: true,
+        value: () => [(window as any).__fakePad.pad],
+      });
+    });
+    await boot(page);
+    await page.locator('#btn-start').click();
+    await page.waitForFunction(() => (window as any).__heartwire.scene === 'fight' && (window as any).__heartwire.fight.players.length >= 2);
+
+    const setStick = (lx: number, ly: number, rx: number, ry: number) =>
+      page.evaluate(
+        ([a, b, c, d]) => {
+          const p = (window as any).__fakePad;
+          p.axes[0] = a;
+          p.axes[1] = b;
+          p.axes[2] = c;
+          p.axes[3] = d;
+          p.pad.timestamp = performance.now();
+        },
+        [lx, ly, rx, ry],
+      );
+    const setButton = (i: number, on: boolean) =>
+      page.evaluate(
+        ([i, on]) => {
+          const b = (window as any).__fakePad.buttons[i];
+          b.pressed = on;
+          b.value = on ? 1 : 0;
+        },
+        [i, on],
+      );
+    const xs = () =>
+      page.evaluate(() => {
+        const ps = (window as any).__heartwire.fight.players;
+        return {
+          lux: ps.find((p: any) => p.slot === 0)?.x ?? 0,
+          nyx: ps.find((p: any) => p.slot === 1)?.x ?? 0,
+        };
+      });
+
+    // Left stick claims the pad for Lux and moves Lux alone.
+    const p0 = await xs();
+    await setStick(1, 0, 0, 0);
+    await page.waitForTimeout(320);
+    const p1 = await xs();
+    const lumiPad = await page.evaluate(() => (window as any).__heartwire.controls.lumiPad);
+    expect(lumiPad).toBe(0);
+    expect(p1.lux).toBeGreaterThan(p0.lux + 15);
+    expect(Math.abs(p1.nyx - p0.nyx)).toBeLessThan(6);
+
+    // Right stick moves Nyx alone.
+    await setStick(0, 0, 0, 0);
+    await page.waitForTimeout(90);
+    const p2 = await xs();
+    await setStick(0, 0, -1, 0);
+    await page.waitForTimeout(320);
+    const p3 = await xs();
+    expect(p3.nyx).toBeLessThan(p2.nyx - 15);
+    expect(Math.abs(p3.lux - p2.lux)).toBeLessThan(6);
+
+    // RT braces Nyx, not Lux.
+    await setStick(0, 0, 0, 0);
+    await setButton(7, true);
+    await page.waitForTimeout(140);
+    const brace = await page.evaluate(() => {
+      const g = (window as any).__heartwire;
+      const nyx = g.fight.players.find((p: any) => p.slot === 1);
+      return { luxHeld: g.controls.frame(0).attackHeld, nyxHeld: g.controls.frame(1).attackHeld, nyxBrace: !!nyx?.brace };
+    });
+    expect(brace.nyxHeld).toBe(true);
+    expect(brace.luxHeld).toBe(false);
+    expect(brace.nyxBrace).toBe(true);
+    await setButton(7, false);
+    await page.waitForTimeout(90);
+
+    // Solo stretch: Nyx goes faster when the cord is long than when they are close.
+    const measureNyx = async (luxX: number, nyxX: number, dir: number) => {
+      await setStick(0, 0, 0, 0);
+      await page.waitForTimeout(110);
+      await page.evaluate(
+        ([lx, nx]) => {
+          const f = (window as any).__heartwire.fight;
+          const lux = f.players.find((p: any) => p.slot === 0);
+          const nyx = f.players.find((p: any) => p.slot === 1);
+          lux.x = lx;
+          lux.y = 450;
+          nyx.x = nx;
+          nyx.y = 450;
+          lux.dashT = 0;
+          nyx.dashT = 0;
+        },
+        [luxX, nyxX],
+      );
+      await page.waitForTimeout(50);
+      const x0 = (await xs()).nyx;
+      await setStick(0, 0, dir, 0);
+      await page.waitForTimeout(200);
+      await setStick(0, 0, 0, 0);
+      const x1 = (await xs()).nyx;
+      return Math.abs(x1 - x0);
+    };
+    const near = await measureNyx(700, 724, 1);
+    const far = await measureNyx(1120, 660, 1);
+    expect(near).toBeGreaterThan(22);
+    expect(far).toBeGreaterThan(near * 1.7);
+    expect(errors, 'no page errors').toEqual([]);
+  });
+
+  test('the Spindle roams and fills the arena in phase two', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await boot(page);
+    await page.locator('#btn-start').click();
+    await page.waitForFunction(() => (window as any).__heartwire.scene === 'fight' && (window as any).__heartwire.fight.players.length >= 2);
+    await page.evaluate(() => {
+      const f = (window as any).__heartwire.fight;
+      f.knots = [];
+      f.mode = 'boss';
+      f.taught = true;
+      f.maxHp = 999_999;
+      f.hp = 999_999;
+      f.bullets = [];
+      f.rings = [];
+      f.fans = [];
+      f.beams = [];
+      f.boss.maxHp = 999_999;
+      f.boss.hp = 240_000;
+      f.boss.x = 800;
+      f.boss.y = 450;
+      const sample = { xs: [] as number[], ys: [] as number[], maxBullets: 0, patterns: {} as Record<string, number> };
+      (window as any).__sample = sample;
+      (window as any).__sampler = window.setInterval(() => {
+        const bb = f.boss;
+        sample.xs.push(bb.x);
+        sample.ys.push(bb.y);
+        const load = f.bullets.length + f.rings.length * 14 + f.fans.length * 5 + f.beams.length * 8;
+        sample.maxBullets = Math.max(sample.maxBullets, load);
+        sample.patterns[bb.pattern] = (sample.patterns[bb.pattern] || 0) + 1;
+      }, 25);
+    });
+    await page.waitForTimeout(9000);
+    const result = await page.evaluate(() => {
+      const w = (window as any);
+      window.clearInterval(w.__sampler);
+      const f = w.__heartwire.fight;
+      const s = w.__sample;
+      return {
+        phase: f.boss.phase,
+        mode: f.mode,
+        patterns: Object.keys(s.patterns),
+        spreadX: Math.max(...s.xs) - Math.min(...s.xs),
+        spreadY: Math.max(...s.ys) - Math.min(...s.ys),
+        offCentre: Math.max(...s.xs.map((x: number, i: number) => Math.hypot(x - 800, s.ys[i] - 450))),
+        maxBullets: s.maxBullets,
+      };
+    });
+    expect(result.phase).toBe(2);
+    expect(result.mode).toBe('boss');
+    expect(result.offCentre).toBeGreaterThan(70);
+    expect(result.spreadX).toBeGreaterThan(80);
+    expect(result.spreadY).toBeGreaterThan(40);
+    expect(result.maxBullets).toBeGreaterThan(18);
+    expect(result.patterns.length).toBeGreaterThanOrEqual(4);
+    expect(errors, 'no page errors').toEqual([]);
+  });
 });
