@@ -76,6 +76,8 @@ interface Beam {
   width: number;
   dmg: number;
   spin: number;
+  /** Arms drawn through the Spindle. The basic cross has four; the late diagonal has two. */
+  arms?: number;
 }
 
 interface RingTell {
@@ -101,6 +103,31 @@ interface FloatText {
   text: string;
   color: string;
   life: number;
+}
+
+export interface BossTune {
+  heat: number;
+  phase: number;
+  rest: number;
+  trickle: number;
+  trickleSpeed: number;
+  ringCount: number;
+  ringSpeed: number;
+  ringMargin: number;
+  secondRing: boolean;
+  fanCount: number;
+  fanSpeed: number;
+  petals: number;
+  petalSpeed: number;
+  spiralArm: number;
+  spiralRate: number;
+  spiralOn: number;
+  spiralSpeed: number;
+  beamSpin: number;
+  beamWidth: number;
+  doubleCurtain: boolean;
+  doubleCross: boolean;
+  pool: string[];
 }
 
 export interface FightHud {
@@ -194,6 +221,7 @@ export class Fight {
   trickle = 0.8;
   curtainPending = 0;
   pendingRest = 0.45;
+  lastPattern = '';
   resultTime = 0;
   private taught = false;
 
@@ -227,6 +255,41 @@ export class Fight {
     };
   }
 
+  /** How far the Spindle's health bar has dropped: 0 fresh, 1 nearly cut through. */
+  private heat(): number {
+    return clamp(1 - this.boss.hp / this.boss.maxHp, 0, 1);
+  }
+
+  /** Every knob that ramps with the boss's health bar, in one place. */
+  bossTune(): BossTune {
+    const h = this.heat();
+    const extra = this.extra();
+    return {
+      heat: h,
+      phase: this.boss.phase,
+      rest: this.restBeat(),
+      trickle: (1.05 - h * 0.55) / (1 + extra * 0.4),
+      trickleSpeed: 135 + h * 55,
+      ringCount: Math.round(11 + h * 12) + extra * 4,
+      ringSpeed: 190 + h * 40,
+      ringMargin: 0.5 - h * 0.12,
+      secondRing: h >= 0.42,
+      fanCount: Math.round(3 + h * 2) + extra,
+      fanSpeed: 280 + h * 50,
+      petals: Math.round(9 + h * 5) + extra * 4,
+      petalSpeed: 90 + h * 26,
+      spiralArm: h < 0.3 && extra === 0 ? 1 : 2 + (extra >= 2 || h > 0.9 ? 1 : 0),
+      spiralRate: (0.16 - h * 0.06) / (1 + extra * 0.25),
+      spiralOn: 1.3 + h * 1.1,
+      spiralSpeed: 160 + h * 25,
+      beamSpin: 0.28 + h * 0.44,
+      beamWidth: 22 + h * 4,
+      doubleCurtain: h > 0.55,
+      doubleCross: h > 0.82,
+      pool: this.patternPool(h),
+    };
+  }
+
   retry(): void {
     this.mode = this.taught ? 'boss' : 'teach';
     this.hp = this.maxHp;
@@ -249,6 +312,7 @@ export class Fight {
     this.trickle = 0.6;
     this.curtainPending = 0;
     this.pendingRest = 0.45;
+    this.lastPattern = '';
     this.quiet = 0;
     this.shake = 0;
     this.resultTime = 0;
@@ -531,7 +595,7 @@ export class Fight {
       this.mode = 'boss';
       this.banner = 'THE SPINDLE WAKES';
       this.bannerT = 2.4;
-      this.coach = 'The Spindle will not sit still. Keep one body each side and mirror each other — every pattern opens somewhere.';
+      this.coach = 'The Spindle will not sit still. It gets bolder as its health bar falls — keep one body each side and mirror each other. Every pattern opens somewhere.';
       this.boss.timer = 1.3;
       this.game.audio.play('phase');
     }
@@ -540,14 +604,14 @@ export class Fight {
   private updateBoss(dt: number): void {
     const b = this.boss;
     b.flash = Math.max(0, b.flash - dt);
-    b.angle += dt * (0.35 + b.phase * 0.25);
+    b.angle += dt * (0.32 + this.heat() * 0.5);
     const pct = b.hp / b.maxHp;
     const phase = pct < 0.38 ? 2 : pct < 0.7 ? 1 : 0;
     if (phase !== b.phase) {
       b.phase = phase;
       this.banner = phase === 1 ? 'SNARE' : 'UNRAVEL';
       this.bannerT = 1.9;
-      this.coach = phase === 1 ? 'Snare. Every volley is built with a window — mirror each other across the middle and slide through.' : 'Unravel. Low heart, high cut. The openings are still there. Mirror, slide, cut.';
+      this.coach = phase === 1 ? 'Snare. It gets bolder as the bar falls — every volley still opens somewhere. Mirror across the middle and slide through.' : 'Unravel. The last stretch is the fastest. The openings are still there. Mirror, slide, cut.';
       this.game.audio.play('phase');
       this.bullets = this.bullets.filter((bl) => bl.life < 1.2);
       this.boss.pattern = 'rest';
@@ -596,53 +660,73 @@ export class Fight {
     return Math.max(0, this.players.length - 2);
   }
 
-  /** Quiet beat after a pattern, so there is a real window to reposition. */
-  private restBeat(phase: number): number {
-    const base = phase === 0 ? 0.62 : phase === 1 ? 0.52 : 0.42;
+  /** Quiet beat after a pattern, so there is a real window to reposition. Shrinks as the boss's health drops. */
+  private restBeat(): number {
+    const base = 0.85 - this.heat() * 0.43;
     return base / (1 + this.extra() * 0.3);
   }
 
-  private toRest(phase: number, add = 0): void {
+  private toRest(add = 0): void {
     this.boss.pattern = 'rest';
-    this.boss.timer = this.restBeat(phase) + add;
+    this.boss.timer = this.restBeat() + add;
+  }
+
+  /** Patterns unlock as the health bar falls; the nastiest get weighted up near the end. */
+  private patternPool(h: number): string[] {
+    const pool = ['ring', 'fan', 'shift', 'spiral'];
+    if (h >= 0.16) pool.push('cross');
+    if (h >= 0.34) pool.push('bloom');
+    if (h >= 0.5) pool.push('dive');
+    if (h >= 0.64) pool.push('curtain');
+    if (h >= 0.82) pool.push('curtain', 'cross', 'dive', 'fan');
+    return pool;
   }
 
   private beginPattern(): void {
     const b = this.boss;
-    const phase = b.phase;
+    const tune = this.bossTune();
+    const h = tune.heat;
     const extra = this.extra();
-    const pool = phase === 0 ? ['ring', 'spiral', 'shift', 'ring', 'fan'] : phase === 1 ? ['fan', 'cross', 'ring', 'spiral', 'shift', 'bloom', 'dive'] : ['curtain', 'fan', 'cross', 'dive', 'ring', 'spiral', 'bloom', 'shift', 'cross'];
-    const pick = pool[Math.floor(Math.random() * pool.length)];
+    const pool = tune.pool;
+    let pick = pool[Math.floor(Math.random() * pool.length)];
+    for (let tries = 0; pick === this.lastPattern && tries < 4 && pool.length > 1; tries++) {
+      pick = pool[Math.floor(Math.random() * pool.length)];
+    }
+    this.lastPattern = pick;
     b.pattern = pick;
     if (pick === 'ring') {
       // Windows open toward both bodies when the ring fires: step into them.
-      this.rings.push({ delay: 0.62, count: (phase === 2 ? 22 : phase === 1 ? 18 : 14) + extra * 4, speed: 200 + phase * 20, margin: phase === 2 ? 0.36 : 0.46, dmg: 8 });
-      if (phase >= 1) {
-        this.rings.push({ delay: 1.08, count: 10 + extra * 3, speed: 150 + phase * 10, margin: phase === 2 ? 0.42 : 0.52, dmg: 7 });
+      this.rings.push({ delay: 0.62, count: tune.ringCount, speed: tune.ringSpeed, margin: tune.ringMargin, dmg: 8 });
+      if (tune.secondRing) {
+        this.rings.push({ delay: 1.08, count: Math.round(8 + (h - 0.42) * 8) + extra * 3, speed: 145 + h * 20, margin: 0.56 - h * 0.14, dmg: 7 });
       }
-      this.toRest(phase);
+      this.toRest();
     } else if (pick === 'spiral') {
       // Opposite arms: the same shape either side of the Spindle, so mirroring works.
-      this.spiralOn = phase === 2 ? 2.3 : phase === 1 ? 1.8 : 1.4;
+      this.spiralOn = tune.spiralOn;
       this.spiralAngle = Math.random() * TAU;
-      this.spiralArm = phase === 0 && extra === 0 ? 1 : 2 + (extra >= 2 ? 1 : 0);
-      this.spiralRate = (phase === 2 ? 0.1 : 0.12) / (1 + extra * 0.25);
-      this.pendingRest = this.restBeat(phase);
+      this.spiralArm = tune.spiralArm;
+      this.spiralRate = tune.spiralRate;
+      this.pendingRest = this.restBeat();
       b.timer = this.spiralOn;
     } else if (pick === 'fan') {
       // Small fans aimed where each body stands: one step sideways is the window.
       for (const p of this.players) {
-        this.fans.push({ delay: 0.5, angle: angleTo(b.x, b.y, p.x, p.y), count: (phase === 2 ? 5 : 3) + extra, spread: 0.5 + extra * 0.12, speed: 290 + phase * 26, dmg: 7 });
+        this.fans.push({ delay: 0.55 - h * 0.1, angle: angleTo(b.x, b.y, p.x, p.y), count: tune.fanCount, spread: 0.5 + extra * 0.12, speed: tune.fanSpeed, dmg: 7 });
       }
-      this.toRest(phase);
+      this.toRest();
     } else if (pick === 'cross') {
-      this.beams.push({ angle: b.angle, delay: 0.72, active: 0.55, width: 24, dmg: 13, spin: phase === 2 ? 0.7 : phase === 1 ? 0.5 : 0.36 });
-      this.toRest(phase);
+      this.beams.push({ angle: b.angle, delay: 0.8 - h * 0.14, active: 0.55, width: tune.beamWidth, dmg: 13, spin: tune.beamSpin });
+      if (tune.doubleCross) {
+        // Late in the cut the cross grows a slower diagonal pair.
+        this.beams.push({ angle: b.angle + Math.PI / 4, delay: 0.95, active: 0.45, width: 21, dmg: 11, spin: -0.32, arms: 2 });
+      }
+      this.toRest();
     } else if (pick === 'bloom') {
       // An even, quiet flower. No randomness: wide lanes between the petals.
-      const petals = 10 + (phase >= 2 ? 2 : 0) + extra * 4;
+      const petals = tune.petals;
       const spin = Math.random() * TAU;
-      const sp = 96 + phase * 14;
+      const sp = tune.petalSpeed;
       for (let i = 0; i < petals; i++) {
         const a = spin + (i / petals) * TAU;
         this.bullets.push({
@@ -656,12 +740,12 @@ export class Fight {
           color: '#ff9ad0',
         });
       }
-      this.toRest(phase);
+      this.toRest();
     } else if (pick === 'curtain') {
       this.curtainSide *= -1;
       this.fireCurtain();
-      this.curtainPending = phase >= 2 ? 0.95 : 0;
-      this.toRest(phase, this.curtainPending > 0 ? 1.1 : 0.9);
+      this.curtainPending = tune.doubleCurtain ? 0.95 : 0;
+      this.toRest(this.curtainPending > 0 ? 1.0 : 0.85);
     } else if (pick === 'dive') {
       const p = this.nearestPlayer();
       b.lockX = clamp(p.x + rand(-20, 20), CX - 180, CX + 180);
@@ -669,7 +753,7 @@ export class Fight {
       b.diveT = 0.58;
       b.timer = 1.1;
       b.pattern = 'dive';
-      this.pendingRest = this.restBeat(phase);
+      this.pendingRest = this.restBeat();
     } else if (pick === 'shift') {
       const a = Math.random() * TAU;
       const r = 90 + Math.random() * 110;
@@ -678,25 +762,26 @@ export class Fight {
       b.diveT = 0.52;
       b.timer = 1.05;
       b.pattern = 'shift';
-      this.pendingRest = this.restBeat(phase);
+      this.pendingRest = this.restBeat();
     }
   }
 
   private driftBoss(dt: number): void {
     const b = this.boss;
     if (b.pattern === 'dive' || b.pattern === 'shift') return;
+    const h = this.heat();
     b.wanderT -= dt;
     if (b.wanderT <= 0) {
       const a = Math.random() * TAU;
-      const r = 60 + Math.random() * 140 + b.phase * 16;
+      const r = 55 + Math.random() * (105 + h * 45) + h * 14;
       b.wanderX = CX + Math.cos(a) * r;
       b.wanderY = CY + Math.sin(a) * r * 0.7;
-      b.wanderT = 1.1 + Math.random() * 1.3;
+      b.wanderT = (1.1 + Math.random() * 1.3) * (1 - h * 0.3);
     }
     const dx = b.wanderX - b.x;
     const dy = b.wanderY - b.y;
     const d = Math.hypot(dx, dy) || 1;
-    const spd = 78 + b.phase * 42;
+    const spd = 70 + h * 85;
     if (d > 8) {
       b.x += (dx / d) * spd * dt;
       b.y += (dy / d) * spd * dt;
@@ -709,11 +794,10 @@ export class Fight {
     if (this.mode !== 'boss' || this.boss.pattern !== 'rest') return;
     this.trickle -= dt;
     if (this.trickle > 0 || this.players.length === 0) return;
-    const phase = this.boss.phase;
-    const extra = this.extra();
-    this.trickle = (phase === 0 ? 0.9 : phase === 1 ? 0.7 : 0.5) / (1 + extra * 0.4);
+    const tune = this.bossTune();
+    this.trickle = tune.trickle;
     if (this.bullets.length > 200) return;
-    const sp = 140 + phase * 30;
+    const sp = tune.trickleSpeed;
     for (const p of this.players) {
       const a = angleTo(this.boss.x, this.boss.y, p.x, p.y);
       this.bullets.push({
@@ -731,8 +815,8 @@ export class Fight {
 
   /** A crescent wall from one side, with a window cut at every body's height. */
   private fireCurtain(): void {
-    const phase = this.boss.phase;
-    const gapHalf = this.extra() > 0 ? 46 : 58;
+    const h = this.heat();
+    const gapHalf = this.extra() > 0 ? 46 : 68 - h * 10;
     const gaps = this.players.map((p) => p.y);
     const step = 46;
     for (let y = 110; y <= 790; y += step) {
@@ -742,7 +826,7 @@ export class Fight {
       this.bullets.push({
         x: this.curtainSide < 0 ? CX - half + 6 : CX + half - 6,
         y,
-        vx: this.curtainSide * (phase >= 2 ? 235 : 215),
+        vx: this.curtainSide * (200 + h * 40),
         vy: 0,
         r: 10,
         dmg: 8,
@@ -759,7 +843,7 @@ export class Fight {
     if (Math.random() < dt / this.spiralRate) {
       for (let arm = 0; arm < this.spiralArm; arm++) {
         const a = this.spiralAngle + (arm * TAU) / this.spiralArm;
-        const sp = 165 + this.boss.phase * 20;
+        const sp = this.bossTune().spiralSpeed;
         this.bullets.push({
           x: this.boss.x + Math.cos(a) * 40,
           y: this.boss.y + Math.sin(a) * 40,
@@ -793,10 +877,12 @@ export class Fight {
     if (dist(b.x, b.y, b.lockX, b.lockY) < 16 || b.timer <= 0) {
       if (b.pattern === 'shift') {
         // Slow even petals with lanes between them.
-        const n = 8 + this.extra() * 2;
+        const h = this.heat();
+        const n = Math.round(7 + h * 3) + this.extra() * 2;
+        const sp = 170 + h * 20;
         for (let i = 0; i < n; i++) {
           const a = (i / n) * TAU;
-          this.bullets.push({ x: b.x + Math.cos(a) * 30, y: b.y + Math.sin(a) * 30, vx: Math.cos(a) * 180, vy: Math.sin(a) * 180, r: 8, dmg: 6, life: 3.6, color: '#ffb0d0' });
+          this.bullets.push({ x: b.x + Math.cos(a) * 30, y: b.y + Math.sin(a) * 30, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: 8, dmg: 6, life: 3.6, color: '#ffb0d0' });
         }
       }
       b.pattern = 'rest';
@@ -870,8 +956,9 @@ export class Fight {
       if (beam.active <= 0) return false;
       for (const p of this.players) {
         const rel = Math.atan2(p.y - this.boss.y, p.x - this.boss.x);
-        for (let k = 0; k < 4; k++) {
-          const a = beam.angle + (k * Math.PI) / 2;
+        const arms = beam.arms ?? 4;
+        for (let k = 0; k < arms; k++) {
+          const a = beam.angle + (k * TAU) / arms;
           const diff = Math.atan2(Math.sin(rel - a), Math.cos(rel - a));
           const along = dist(p.x, p.y, this.boss.x, this.boss.y);
           if (Math.abs(diff) < 0.09 && along < 430 && along > 36) this.hurtPlayer(p, beam.dmg * dt * 3.2);
@@ -1046,8 +1133,9 @@ export class Fight {
       ctx.save();
       ctx.strokeStyle = 'rgba(255, 70, 90, 0.45)';
       ctx.lineWidth = beam.width;
-      for (let k = 0; k < 4; k++) {
-        const a = beam.angle + (k * Math.PI) / 2;
+      const arms = beam.arms ?? 4;
+      for (let k = 0; k < arms; k++) {
+        const a = beam.angle + (k * TAU) / arms;
         ctx.beginPath();
         ctx.moveTo(this.boss.x, this.boss.y);
         ctx.lineTo(this.boss.x + Math.cos(a) * 460, this.boss.y + Math.sin(a) * 460);
@@ -1238,8 +1326,9 @@ export class Fight {
       ctx.strokeStyle = 'rgba(255, 80, 110, 0.85)';
       ctx.lineWidth = 10;
       ctx.lineCap = 'round';
-      for (let k = 0; k < 4; k++) {
-        const a = beam.angle + (k * Math.PI) / 2;
+      const arms = beam.arms ?? 4;
+      for (let k = 0; k < arms; k++) {
+        const a = beam.angle + (k * TAU) / arms;
         ctx.beginPath();
         ctx.moveTo(this.boss.x, this.boss.y);
         ctx.lineTo(this.boss.x + Math.cos(a) * 460, this.boss.y + Math.sin(a) * 460);

@@ -407,4 +407,166 @@ test.describe('HEARTWIRE', () => {
     expect(result.maxBullets).toBeGreaterThan(18);
     expect(errors, 'no page errors').toEqual([]);
   });
+
+  test('the Spindle ramps continuously as its health bar drops', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await boot(page);
+    await page.locator('#btn-start').click();
+    await page.waitForFunction(() => (window as any).__heartwire.scene === 'fight' && (window as any).__heartwire.fight.players.length >= 2);
+    await page.evaluate(() => {
+      const f = (window as any).__heartwire.fight;
+      f.knots = [];
+      f.mode = 'boss';
+      f.taught = true;
+      f.maxHp = 999_999;
+      f.hp = 999_999;
+      f.boss.maxHp = 1320;
+      f.boss.x = 800;
+      f.boss.y = 450;
+    });
+
+    // One atomic read per health level: no game loop in between.
+    const tuneAt = (frac: number) =>
+      page.evaluate((frac) => {
+        const f = (window as any).__heartwire.fight;
+        f.boss.maxHp = 1000;
+        f.boss.hp = 1000 * frac;
+        return f.bossTune();
+      }, frac);
+    const levels = [1, 0.85, 0.65, 0.45, 0.25, 0.05];
+    const tunes = [] as any[];
+    for (const frac of levels) tunes.push(await tuneAt(frac));
+
+    for (let i = 0; i < tunes.length; i++) {
+      expect(tunes[i].heat).toBeCloseTo(1 - levels[i], 5);
+      if (i > 0) {
+        const a = tunes[i - 1];
+        const b = tunes[i];
+        expect(b.rest).toBeLessThan(a.rest);
+        expect(b.trickle).toBeLessThan(a.trickle);
+        expect(b.ringCount).toBeGreaterThanOrEqual(a.ringCount);
+        expect(b.ringSpeed).toBeGreaterThan(a.ringSpeed);
+        expect(b.trickleSpeed).toBeGreaterThan(a.trickleSpeed);
+        expect(b.petalSpeed).toBeGreaterThan(a.petalSpeed);
+        expect(b.beamSpin).toBeGreaterThan(a.beamSpin);
+        expect(b.pool.length).toBeGreaterThanOrEqual(a.pool.length);
+      }
+    }
+    const fresh = tunes[0];
+    const worn = tunes[2];
+    const edge = tunes[tunes.length - 1];
+    // Fresh: gentle warm-up, basics only, one spiral arm, single rings, short patterns.
+    expect(fresh.ringCount).toBe(11);
+    expect(fresh.fanCount).toBe(3);
+    expect(fresh.spiralArm).toBe(1);
+    expect(fresh.secondRing).toBe(false);
+    expect(fresh.doubleCurtain).toBe(false);
+    expect(fresh.doubleCross).toBe(false);
+    expect(fresh.pool).toEqual(['ring', 'fan', 'shift', 'spiral']);
+    // Midway: more bullets, two arms, second ring unlocked, mid-tier patterns available.
+    expect(worn.ringCount).toBeGreaterThan(fresh.ringCount + 2);
+    expect(worn.fanCount).toBeGreaterThan(fresh.fanCount);
+    expect(worn.spiralArm).toBe(2);
+    expect(worn.pool).toEqual(expect.arrayContaining(['cross', 'bloom']));
+    expect(worn.pool).not.toContain('dive');
+    expect(worn.pool).not.toContain('curtain');
+    // Nearly cut through: densest, fastest, every pattern, double volleys.
+    expect(edge.ringCount).toBeGreaterThan(worn.ringCount + 2);
+    expect(edge.fanCount).toBeGreaterThan(worn.fanCount);
+    expect(edge.spiralArm).toBe(3);
+    expect(edge.doubleCurtain).toBe(true);
+    expect(edge.doubleCross).toBe(true);
+    expect(edge.pool).toContain('curtain');
+    expect(edge.rest).toBeLessThan(fresh.rest * 0.7);
+
+    // Continuous, not stepped: a tiny health change moves the knobs a little.
+    const nudge = await page.evaluate(() => {
+      const f = (window as any).__heartwire.fight;
+      f.boss.maxHp = 1000;
+      f.boss.hp = 600;
+      const a = f.bossTune();
+      f.boss.hp = 590;
+      const b = f.bossTune();
+      return { a, b };
+    });
+    expect(nudge.b.heat - nudge.a.heat).toBeCloseTo(0.01, 5);
+    expect(nudge.a.rest).toBeGreaterThan(nudge.b.rest);
+    expect(nudge.a.rest - nudge.b.rest).toBeLessThan(0.01);
+    expect(nudge.b.ringSpeed).toBeGreaterThan(nudge.a.ringSpeed);
+    expect(nudge.b.ringSpeed - nudge.a.ringSpeed).toBeLessThan(1);
+
+    // Patterns actually drawn up by the Spindle follow that tune at each health level.
+    const played = await page.evaluate(() => {
+      const f = (window as any).__heartwire.fight;
+      const scan = (frac: number) => {
+        f.boss.maxHp = 1000;
+        f.boss.hp = 1000 * frac;
+        const tune = f.bossTune();
+        const seen = new Set<string>();
+        const ringCounts = new Set<number>();
+        const fanCounts = new Set<number>();
+        let maxRings = 0;
+        let doubleBeams = 0;
+        let maxArms = 0;
+        for (let i = 0; i < 150; i++) {
+          f.rings = [];
+          f.fans = [];
+          f.beams = [];
+          f.bullets = [];
+          f.boss.pattern = 'rest';
+          (f as any).beginPattern();
+          if (f.rings.length) {
+            seen.add('ring');
+            ringCounts.add(f.rings[0].count);
+            maxRings = Math.max(maxRings, f.rings.length);
+          }
+          if (f.fans.length) {
+            seen.add('fan');
+            fanCounts.add(f.fans[0].count);
+          }
+          if (f.beams.length) {
+            seen.add('cross');
+            if (f.beams.length > 1) doubleBeams++;
+            for (const beam of f.beams) maxArms = Math.max(maxArms, beam.arms ?? 4);
+          }
+          if (f.bullets.length) {
+            if (f.bullets.every((bl: any) => bl.vy === 0)) seen.add('curtain');
+            else seen.add('bloom');
+          }
+          if (f.boss.pattern === 'spiral' || f.boss.pattern === 'dive' || f.boss.pattern === 'shift') seen.add(f.boss.pattern);
+        }
+        return {
+          seen: [...seen],
+          tune,
+          ringCounts: [...ringCounts],
+          fanCounts: [...fanCounts],
+          maxRings,
+          doubleBeams,
+          maxArms,
+        };
+      };
+      const fresh = scan(1);
+      const edge = scan(0.03);
+      f.boss.hp = f.boss.maxHp;
+      f.boss.pattern = 'rest';
+      f.rings = [];
+      f.fans = [];
+      f.beams = [];
+      f.bullets = [];
+      return { fresh, edge };
+    });
+    expect(played.fresh.seen.sort()).toEqual(['fan', 'ring', 'shift', 'spiral']);
+    expect(played.fresh.ringCounts).toEqual([played.fresh.tune.ringCount]);
+    expect(played.fresh.fanCounts).toEqual([played.fresh.tune.fanCount]);
+    expect(played.fresh.maxRings).toBe(1);
+    expect(played.fresh.doubleBeams).toBe(0);
+    expect(played.edge.seen).toEqual(expect.arrayContaining(['curtain', 'cross', 'bloom', 'dive', 'fan', 'ring']));
+    expect(played.edge.ringCounts).toEqual([played.edge.tune.ringCount]);
+    expect(played.edge.fanCounts).toEqual([played.edge.tune.fanCount]);
+    expect(played.edge.maxRings).toBe(2);
+    expect(played.edge.doubleBeams).toBeGreaterThan(0);
+    expect(played.edge.maxArms).toBe(4);
+    expect(errors, 'no page errors').toEqual([]);
+  });
 });

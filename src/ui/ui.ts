@@ -243,6 +243,7 @@ export class UI {
         <ul>
           <li><b>The diamond is the blade.</b> Damage happens on the line between players, hardest in the middle. Put the Spindle between you — it roams, shifts, and dives, so keep chasing it.</li>
           <li><b>Patterns open for you.</b> Volleys are built, not random: rings and walls open where each body stands, fans aim where you are, and spirals and bursts are mirrored either side of the Spindle. There is a quiet beat between every pattern. Mirror the two bodies across the middle and slide through the window.</li>
+          <li><b>It warms up as the bar drops.</b> The Spindle starts gentle and ramps continuously as its health falls: more bullets, quicker cadence, shorter pauses, and new patterns unlock — beams early, bloom, then dives, then curtains and double volleys near the end. The pace never jumps, and the windows stay.</li>
           <li><b>Three or four bodies</b> (extra pads on Vex and Sol) get denser volleys. With just Lux and Nyx the windows are widest.</li>
           <li><b>One heart.</b> A hit on anyone drains the shared cord. The lower it falls, the harder every cut.</li>
           <li><b>Dash the pink.</b> Space, Shift, or B. You are briefly untouchable. Hold attack or X to brace — slower, wider cord.</li>

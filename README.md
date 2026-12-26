@@ -20,6 +20,8 @@ Open **Settings → Controllers**. The live check shows every pad the browser re
 
 The Spindle no longer sits in the middle. It drifts around the arena, dives at players, shifts to new spots with a burst, and cycles rings, double-armed spirals, side curtains, fans, sweeping beams, and an even petal bloom. Volleys are built rather than random so they can be read and mirrored: rings open where each body stands, curtains cut a window at each body's height, fans aim at where you are, and spirals and bursts are symmetric either side of the Spindle. Every pattern is followed by a quiet beat with only slow aimed pairs, so there is always a window to reposition. With three or four bodies on pads the counts and pacing tighten.
 
+Difficulty ramps continuously with the Spindle's health bar rather than stepping at the phase lines: bullet counts, speeds, spiral arms and boss drift rise smoothly from a gentle warm-up at full health to the densest volleys at the end, the pause between patterns shortens, and patterns unlock as the bar drops (cross beams around 16% damage, bloom at 34%, dives at 50%, curtains at 64%, with double curtains, diagonal beams and three-arm spirals in the final stretch). The named phases (WEAVE, SNARE, UNRAVEL) are milestones for the banner and HUD label only.
+
 ## Controls
 
 | Input | Action |
