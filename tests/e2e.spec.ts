@@ -204,14 +204,14 @@ test.describe('HEARTWIRE', () => {
       );
     };
     const near = await measureNyx(700, 724, 1);
-    const far = await measureNyx(1120, 660, 1);
+    const far = await measureNyx(1140, 470, 1);
     expect(near).toBeGreaterThan(200);
     expect(far).toBeGreaterThan(near * 1.6);
     expect(far).toBeLessThan(near * 2.4);
 
     // The stretch multiplier is adjustable for testing.
     await page.evaluate(() => (window as any).__heartwire.updatePrefs({ stretchSpeed: 3 }));
-    const far3 = await measureNyx(1120, 660, 1);
+    const far3 = await measureNyx(1140, 470, 1);
     expect(far3).toBeGreaterThan(far * 1.25);
     expect(errors, 'no page errors').toEqual([]);
   });

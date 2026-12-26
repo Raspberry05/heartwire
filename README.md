@@ -18,7 +18,7 @@ Open **Settings → Controllers**. The live check shows every pad the browser re
 - **Right stick numbers stay at 0:** the browser is not exposing a right stick for that pad (non-standard mapping or fewer than four axes).
 - **No pad listed:** press any button on it; browsers only reveal a pad after an input. A hard reload (Cmd/Ctrl+Shift+R) also clears an old cached build.
 
-The Spindle no longer sits in the middle. It drifts around the arena, dives at players, shifts to new spots with a burst, and layers rings, double-armed spirals, curtains, fans, sweeping beams, and bullet rain. Phase two is a proper bullet hell.
+The Spindle no longer sits in the middle. It drifts around the arena, dives at players, shifts to new spots with a burst, and cycles rings, double-armed spirals, side curtains, fans, sweeping beams, and an even petal bloom. Volleys are built rather than random so they can be read and mirrored: rings open where each body stands, curtains cut a window at each body's height, fans aim at where you are, and spirals and bursts are symmetric either side of the Spindle. Every pattern is followed by a quiet beat with only slow aimed pairs, so there is always a window to reposition. With three or four bodies on pads the counts and pacing tighten.
 
 ## Controls
 

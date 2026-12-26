@@ -22,7 +22,7 @@ const DASH_TIME = 0.15;
 const DASH_CD = 0.46;
 const DASH_INV = 0.2;
 const HURT_INV = 0.45;
-const BOSS_HP = 1560;
+const BOSS_HP = 1320;
 
 export interface Fighter {
   slot: number;
@@ -82,7 +82,7 @@ interface RingTell {
   delay: number;
   count: number;
   speed: number;
-  gap: number;
+  margin: number;
   dmg: number;
 }
 
@@ -189,9 +189,11 @@ export class Fight {
   spiralAngle = 0;
   spiralOn = 0;
   spiralArm = 1;
+  spiralRate = 0.12;
   curtainSide = 1;
   trickle = 0.8;
   curtainPending = 0;
+  pendingRest = 0.45;
   resultTime = 0;
   private taught = false;
 
@@ -246,6 +248,7 @@ export class Fight {
     this.boss.wanderT = 0.3;
     this.trickle = 0.6;
     this.curtainPending = 0;
+    this.pendingRest = 0.45;
     this.quiet = 0;
     this.shake = 0;
     this.resultTime = 0;
@@ -528,7 +531,7 @@ export class Fight {
       this.mode = 'boss';
       this.banner = 'THE SPINDLE WAKES';
       this.bannerT = 2.4;
-      this.coach = 'The Spindle will not sit still. Put the diamond on it, dash the pink. A wounded cord cuts harder.';
+      this.coach = 'The Spindle will not sit still. Keep one body each side and mirror each other — every pattern opens somewhere.';
       this.boss.timer = 1.3;
       this.game.audio.play('phase');
     }
@@ -543,10 +546,12 @@ export class Fight {
     if (phase !== b.phase) {
       b.phase = phase;
       this.banner = phase === 1 ? 'SNARE' : 'UNRAVEL';
-      this.bannerT = 1.8;
-      this.coach = phase === 1 ? 'It aims where you stand. The tell is a promise — dash through it.' : 'Unravel. Low heart, high cut. Do not let the curtains close.';
+      this.bannerT = 1.9;
+      this.coach = phase === 1 ? 'Snare. Every volley is built with a window — mirror each other across the middle and slide through.' : 'Unravel. Low heart, high cut. The openings are still there. Mirror, slide, cut.';
       this.game.audio.play('phase');
       this.bullets = this.bullets.filter((bl) => bl.life < 1.2);
+      this.boss.pattern = 'rest';
+      this.boss.timer = 0.9;
     }
     b.timer -= dt;
     if (b.pattern === 'rest' && b.timer <= 0) this.beginPattern();
@@ -559,7 +564,7 @@ export class Fight {
       this.curtainPending -= dt;
       if (this.curtainPending <= 0) {
         this.curtainSide *= -1;
-        this.fireCurtain(CY + rand(-50, 50), 10);
+        this.fireCurtain();
       }
     }
 
@@ -583,40 +588,63 @@ export class Fight {
       }
     }
     this.quiet += dt;
-    if (this.quiet > 5.5 && this.bannerT <= 0) this.coach = 'The diamond is the middle of the cord. Put the Spindle between you.';
+    if (this.quiet > 5.5 && this.bannerT <= 0) this.coach = 'Keep one body each side of the Spindle and mirror each other. Every pattern opens — wait for the window, then cut.';
+  }
+
+  /** More bodies, less mercy. One or two bodies (solo) get the readable windows. */
+  private extra(): number {
+    return Math.max(0, this.players.length - 2);
+  }
+
+  /** Quiet beat after a pattern, so there is a real window to reposition. */
+  private restBeat(phase: number): number {
+    const base = phase === 0 ? 0.62 : phase === 1 ? 0.52 : 0.42;
+    return base / (1 + this.extra() * 0.3);
+  }
+
+  private toRest(phase: number, add = 0): void {
+    this.boss.pattern = 'rest';
+    this.boss.timer = this.restBeat(phase) + add;
   }
 
   private beginPattern(): void {
     const b = this.boss;
     const phase = b.phase;
-    const pool = phase === 0 ? ['ring', 'spiral', 'shift', 'ring', 'fan'] : phase === 1 ? ['fan', 'cross', 'ring', 'spiral', 'shift', 'rain', 'dive'] : ['curtain', 'fan', 'cross', 'dive', 'ring', 'spiral', 'rain', 'shift', 'cross'];
+    const extra = this.extra();
+    const pool = phase === 0 ? ['ring', 'spiral', 'shift', 'ring', 'fan'] : phase === 1 ? ['fan', 'cross', 'ring', 'spiral', 'shift', 'bloom', 'dive'] : ['curtain', 'fan', 'cross', 'dive', 'ring', 'spiral', 'bloom', 'shift', 'cross'];
     const pick = pool[Math.floor(Math.random() * pool.length)];
     b.pattern = pick;
     if (pick === 'ring') {
-      const far = this.farthestPlayer();
-      this.rings.push({ delay: 0.5, count: phase === 2 ? 28 : phase === 1 ? 22 : 16, speed: 230 + phase * 40, gap: angleTo(b.x, b.y, far.x, far.y), dmg: 8 });
-      if (phase >= 1) this.rings.push({ delay: 0.85, count: 12, speed: 160, gap: angleTo(b.x, b.y, far.x, far.y) + 0.4, dmg: 7 });
-      b.timer = 0.35;
-      b.pattern = 'rest';
+      // Windows open toward both bodies when the ring fires: step into them.
+      this.rings.push({ delay: 0.62, count: (phase === 2 ? 22 : phase === 1 ? 18 : 14) + extra * 4, speed: 200 + phase * 20, margin: phase === 2 ? 0.36 : 0.46, dmg: 8 });
+      if (phase >= 1) {
+        this.rings.push({ delay: 1.08, count: 10 + extra * 3, speed: 150 + phase * 10, margin: phase === 2 ? 0.42 : 0.52, dmg: 7 });
+      }
+      this.toRest(phase);
     } else if (pick === 'spiral') {
-      this.spiralOn = phase === 2 ? 2.6 : 1.9;
+      // Opposite arms: the same shape either side of the Spindle, so mirroring works.
+      this.spiralOn = phase === 2 ? 2.3 : phase === 1 ? 1.8 : 1.4;
       this.spiralAngle = Math.random() * TAU;
-      this.spiralArm = phase >= 1 ? 2 : 1;
+      this.spiralArm = phase === 0 && extra === 0 ? 1 : 2 + (extra >= 2 ? 1 : 0);
+      this.spiralRate = (phase === 2 ? 0.1 : 0.12) / (1 + extra * 0.25);
+      this.pendingRest = this.restBeat(phase);
       b.timer = this.spiralOn;
     } else if (pick === 'fan') {
+      // Small fans aimed where each body stands: one step sideways is the window.
       for (const p of this.players) {
-        this.fans.push({ delay: 0.38, angle: angleTo(b.x, b.y, p.x, p.y), count: phase === 2 ? 7 : 5, spread: 0.7, speed: 340 + phase * 36, dmg: 7 });
+        this.fans.push({ delay: 0.5, angle: angleTo(b.x, b.y, p.x, p.y), count: (phase === 2 ? 5 : 3) + extra, spread: 0.5 + extra * 0.12, speed: 290 + phase * 26, dmg: 7 });
       }
-      b.timer = 0.32;
-      b.pattern = 'rest';
+      this.toRest(phase);
     } else if (pick === 'cross') {
-      this.beams.push({ angle: b.angle, delay: 0.55, active: 0.7, width: 26, dmg: 14, spin: phase === 2 ? 1.15 : 0.55 });
-      b.timer = 0.4;
-      b.pattern = 'rest';
-    } else if (pick === 'rain') {
-      for (let i = 0; i < 8 + phase * 3; i++) {
-        const a = Math.random() * TAU;
-        const sp = 90 + Math.random() * 70;
+      this.beams.push({ angle: b.angle, delay: 0.72, active: 0.55, width: 24, dmg: 13, spin: phase === 2 ? 0.7 : phase === 1 ? 0.5 : 0.36 });
+      this.toRest(phase);
+    } else if (pick === 'bloom') {
+      // An even, quiet flower. No randomness: wide lanes between the petals.
+      const petals = 10 + (phase >= 2 ? 2 : 0) + extra * 4;
+      const spin = Math.random() * TAU;
+      const sp = 96 + phase * 14;
+      for (let i = 0; i < petals; i++) {
+        const a = spin + (i / petals) * TAU;
         this.bullets.push({
           x: b.x + Math.cos(a) * 30,
           y: b.y + Math.sin(a) * 30,
@@ -628,29 +656,29 @@ export class Fight {
           color: '#ff9ad0',
         });
       }
-      b.timer = 0.25;
-      b.pattern = 'rest';
+      this.toRest(phase);
     } else if (pick === 'curtain') {
       this.curtainSide *= -1;
-      this.fireCurtain(CY + rand(-80, 80), phase >= 2 ? 14 : 11);
-      b.timer = 0.2;
-      b.pattern = 'rest';
-      if (phase >= 1) this.curtainPending = 0.42;
+      this.fireCurtain();
+      this.curtainPending = phase >= 2 ? 0.95 : 0;
+      this.toRest(phase, this.curtainPending > 0 ? 1.1 : 0.9);
     } else if (pick === 'dive') {
       const p = this.nearestPlayer();
-      b.lockX = clamp(p.x + rand(-40, 40), CX - 180, CX + 180);
-      b.lockY = clamp(p.y + rand(-30, 30), CY - 140, CY + 140);
-      b.diveT = 0.42;
-      b.timer = 0.85;
+      b.lockX = clamp(p.x + rand(-20, 20), CX - 180, CX + 180);
+      b.lockY = clamp(p.y + rand(-16, 16), CY - 140, CY + 140);
+      b.diveT = 0.58;
+      b.timer = 1.1;
       b.pattern = 'dive';
+      this.pendingRest = this.restBeat(phase);
     } else if (pick === 'shift') {
       const a = Math.random() * TAU;
-      const r = 90 + Math.random() * 120;
+      const r = 90 + Math.random() * 110;
       b.lockX = clamp(CX + Math.cos(a) * r, CX - 200, CX + 200);
       b.lockY = clamp(CY + Math.sin(a) * r * 0.72, CY - 160, CY + 160);
-      b.diveT = 0.38;
-      b.timer = 0.78;
+      b.diveT = 0.52;
+      b.timer = 1.05;
       b.pattern = 'shift';
+      this.pendingRest = this.restBeat(phase);
     }
   }
 
@@ -676,52 +704,62 @@ export class Fight {
     this.clampArena(b);
   }
 
+  /** Slow aimed pairs at where each body is standing. Move and they miss; paused while a pattern runs. */
   private tickTrickle(dt: number): void {
-    if (this.mode !== 'boss') return;
+    if (this.mode !== 'boss' || this.boss.pattern !== 'rest') return;
     this.trickle -= dt;
     if (this.trickle > 0 || this.players.length === 0) return;
     const phase = this.boss.phase;
-    this.trickle = phase === 0 ? 0.42 : phase === 1 ? 0.24 : 0.14;
-    const p = this.players[Math.floor(Math.random() * this.players.length)];
-    const a = angleTo(this.boss.x, this.boss.y, p.x, p.y) + rand(-0.25, 0.25);
-    const sp = 150 + phase * 55;
-    if (this.bullets.length > 240) return;
-    this.bullets.push({
-      x: this.boss.x + Math.cos(a) * 36,
-      y: this.boss.y + Math.sin(a) * 36,
-      vx: Math.cos(a) * sp,
-      vy: Math.sin(a) * sp,
-      r: 8,
-      dmg: 6,
-      life: 4.5,
-      color: '#ff8ec8',
-    });
-  }
-
-  private fireCurtain(gap: number, count: number): void {
-    for (let i = 0; i < count; i++) {
-      const y = 120 + i * (640 / count);
-      if (Math.abs(y - gap) < 64) continue;
+    const extra = this.extra();
+    this.trickle = (phase === 0 ? 0.9 : phase === 1 ? 0.7 : 0.5) / (1 + extra * 0.4);
+    if (this.bullets.length > 200) return;
+    const sp = 140 + phase * 30;
+    for (const p of this.players) {
+      const a = angleTo(this.boss.x, this.boss.y, p.x, p.y);
       this.bullets.push({
-        x: this.curtainSide < 0 ? 200 : 1400,
-        y,
-        vx: this.curtainSide * 250,
-        vy: rand(-18, 18),
-        r: 11,
-        dmg: 8,
-        life: 5.5,
-        color: '#ff7eb6',
+        x: this.boss.x + Math.cos(a) * 36,
+        y: this.boss.y + Math.sin(a) * 36,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        r: 7,
+        dmg: 5,
+        life: 5,
+        color: '#ff8ec8',
       });
     }
   }
 
+  /** A crescent wall from one side, with a window cut at every body's height. */
+  private fireCurtain(): void {
+    const phase = this.boss.phase;
+    const gapHalf = this.extra() > 0 ? 46 : 58;
+    const gaps = this.players.map((p) => p.y);
+    const step = 46;
+    for (let y = 110; y <= 790; y += step) {
+      if (gaps.some((g) => Math.abs(y - g) < gapHalf)) continue;
+      const dy = y - CY;
+      const half = Math.sqrt(Math.max(0, ARENA_R * ARENA_R - dy * dy));
+      this.bullets.push({
+        x: this.curtainSide < 0 ? CX - half + 6 : CX + half - 6,
+        y,
+        vx: this.curtainSide * (phase >= 2 ? 235 : 215),
+        vy: 0,
+        r: 10,
+        dmg: 8,
+        life: 6.5,
+        color: '#ff7eb6',
+      });
+    }
+    this.game.audio.play('phase');
+  }
+
   private tickSpiral(dt: number): void {
     this.spiralOn -= dt;
-    this.spiralAngle += dt * 2.4;
-    if (Math.random() < dt / (this.boss.phase === 2 ? 0.055 : 0.075)) {
+    this.spiralAngle += dt * 2.0;
+    if (Math.random() < dt / this.spiralRate) {
       for (let arm = 0; arm < this.spiralArm; arm++) {
-        const a = this.spiralAngle + arm * Math.PI;
-        const sp = 190 + this.boss.phase * 28;
+        const a = this.spiralAngle + (arm * TAU) / this.spiralArm;
+        const sp = 165 + this.boss.phase * 20;
         this.bullets.push({
           x: this.boss.x + Math.cos(a) * 40,
           y: this.boss.y + Math.sin(a) * 40,
@@ -734,7 +772,10 @@ export class Fight {
         });
       }
     }
-    if (this.spiralOn <= 0) this.boss.pattern = 'rest';
+    if (this.spiralOn <= 0) {
+      this.boss.pattern = 'rest';
+      this.boss.timer = this.pendingRest;
+    }
   }
 
   private tickDive(dt: number): void {
@@ -744,28 +785,31 @@ export class Fight {
     const dx = b.lockX - b.x;
     const dy = b.lockY - b.y;
     const d = Math.hypot(dx, dy) || 1;
-    b.x += (dx / d) * 540 * dt;
-    b.y += (dy / d) * 540 * dt;
+    b.x += (dx / d) * 480 * dt;
+    b.y += (dy / d) * 480 * dt;
     for (const p of this.players) {
       if (dist(p.x, p.y, b.x, b.y) < 48) this.hurtPlayer(p, 10);
     }
     if (dist(b.x, b.y, b.lockX, b.lockY) < 16 || b.timer <= 0) {
       if (b.pattern === 'shift') {
-        for (let i = 0; i < 10; i++) {
-          const a = (i / 10) * TAU;
-          this.bullets.push({ x: b.x, y: b.y, vx: Math.cos(a) * 220, vy: Math.sin(a) * 220, r: 8, dmg: 7, life: 3.2, color: '#ffb0d0' });
+        // Slow even petals with lanes between them.
+        const n = 8 + this.extra() * 2;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * TAU;
+          this.bullets.push({ x: b.x + Math.cos(a) * 30, y: b.y + Math.sin(a) * 30, vx: Math.cos(a) * 180, vy: Math.sin(a) * 180, r: 8, dmg: 6, life: 3.6, color: '#ffb0d0' });
         }
       }
       b.pattern = 'rest';
-      b.timer = 0.28;
+      b.timer = this.pendingRest;
     }
   }
 
   private fireRing(r: RingTell): void {
+    // Windows point at where each body stands when the ring leaves the Spindle.
+    const gaps = this.players.map((p) => angleTo(this.boss.x, this.boss.y, p.x, p.y));
     for (let i = 0; i < r.count; i++) {
       const a = (i / r.count) * TAU;
-      const gap = this.boss.phase === 2 ? 0.22 : 0.34;
-      if (Math.abs(Math.atan2(Math.sin(a - r.gap), Math.cos(a - r.gap))) < gap) continue;
+      if (gaps.some((g) => Math.abs(Math.atan2(Math.sin(a - g), Math.cos(a - g))) < r.margin)) continue;
       this.bullets.push({
         x: this.boss.x + Math.cos(a) * 36,
         y: this.boss.y + Math.sin(a) * 36,
