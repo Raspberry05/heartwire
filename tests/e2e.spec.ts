@@ -22,7 +22,20 @@ test.describe('HEARTWIRE', () => {
     expect(prefs.fpsCap).toBe(60);
 
     await page.locator('#btn-start').click();
-    await page.waitForFunction(() => (window as any).__heartwire.scene === 'fight');
+    await page.waitForFunction(() => (window as any).__heartwire.scene === 'fight' && (window as any).__heartwire.fight.players.length >= 2);
+    const start = await page.evaluate(() => (window as any).__heartwire.fight.players.map((p: any) => ({ name: p.name, x: p.x, y: p.y })));
+    await page.keyboard.down('KeyD');
+    await page.keyboard.down('ArrowLeft');
+    await page.waitForTimeout(450);
+    await page.keyboard.up('KeyD');
+    await page.keyboard.up('ArrowLeft');
+    const moved = await page.evaluate(() => (window as any).__heartwire.fight.players.map((p: any) => ({ name: p.name, x: p.x })));
+    const lux0 = start.find((p: any) => p.name === 'Lux');
+    const nyx0 = start.find((p: any) => p.name === 'Nyx');
+    const lux1 = moved.find((p: any) => p.name === 'Lux');
+    const nyx1 = moved.find((p: any) => p.name === 'Nyx');
+    expect(lux1.x).toBeGreaterThan(lux0.x + 20);
+    expect(nyx1.x).toBeLessThan(nyx0.x - 20);
     await page.evaluate(() => {
       const g = (window as any).__heartwire;
       g.controls.debugJoin(1);

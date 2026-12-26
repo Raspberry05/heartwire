@@ -174,9 +174,9 @@ export class Fight {
     tick: 0,
   };
   shake = 0;
-  banner = 'PUT THEM BETWEEN YOU';
+  banner = 'WASD AND ARROWS, TOGETHER';
   bannerT = 2.8;
-  coach = 'The bright diamond is the blade. Stand so it crosses a knot.';
+  coach = 'WASD moves Lux. Arrows move Nyx. Move both at once so the diamond crosses a knot.';
   hits = 0;
   peak = 1;
   lowest = 1;
@@ -281,13 +281,19 @@ export class Fight {
         p.color = s.color;
         return;
       }
-      const ang = -Math.PI / 2 + i * 0.7;
+      const seats = [
+        { x: 800, y: 640 },
+        { x: 800, y: 260 },
+        { x: 600, y: 450 },
+        { x: 1000, y: 450 },
+      ];
+      const seat = seats[s.slot] ?? { x: CX + Math.cos(i) * 140, y: CY + Math.sin(i) * 100 };
       this.players.push({
         slot: s.slot,
         name: s.name,
         color: s.color,
-        x: initial && s.slot === 0 ? 800 : CX + Math.cos(ang) * 150,
-        y: initial && s.slot === 0 ? 640 : CY + Math.sin(ang) * 110,
+        x: seat.x,
+        y: seat.y,
         facing: 1,
         dashT: 0,
         dashCd: 0,
@@ -496,7 +502,7 @@ export class Fight {
       this.mode = 'boss';
       this.banner = 'THE SPINDLE WAKES';
       this.bannerT = 2.4;
-      this.coach = 'Keep the diamond on its heart. Dash through the pink. A wounded cord cuts harder.';
+      this.coach = 'Keep both bodies moving. The diamond on the Spindle is the cut. Dash the pink. A wounded cord hits harder.';
       this.boss.timer = 1.3;
       this.game.audio.play('phase');
     }

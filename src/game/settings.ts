@@ -26,7 +26,7 @@ export type BindMap = Record<ActionId, string[]>;
 export type PadBindMap = Record<ActionId, number[]>;
 
 export interface GamePrefs {
-  version: 1;
+  version: 2;
   graphics: GraphicsQuality;
   resolution: ResolutionMode;
   fpsCap: FpsCap;
@@ -129,7 +129,7 @@ export function defaultBuddyKeys(): BindMap {
     moveRight: ['ArrowRight'],
     attack: ['Numpad1', 'KeyU'],
     power: ['Numpad2', 'KeyO'],
-    dash: ['Numpad0'],
+    dash: ['Numpad0', 'ShiftRight'],
     interact: ['Numpad3', 'KeyP'],
     snack: ['Numpad5'],
     pause: [],
@@ -162,7 +162,7 @@ export function defaultPad(): PadBindMap {
 
 export function defaultPrefs(): GamePrefs {
   return {
-    version: 1,
+    version: 2,
     graphics: 'balanced',
     resolution: 'auto',
     fpsCap: 0,
@@ -172,7 +172,7 @@ export function defaultPrefs(): GamePrefs {
     rumble: true,
     musicVolume: 0.85,
     sfxVolume: 1,
-    keyboardBuddy: false,
+    keyboardBuddy: true,
     keys: defaultKeys(),
     buddyKeys: defaultBuddyKeys(),
     pad: defaultPad(),
@@ -212,7 +212,8 @@ export function sanitizePrefs(raw: unknown): GamePrefs {
   if (typeof raw.rumble === 'boolean') base.rumble = raw.rumble;
   if (typeof raw.musicVolume === 'number' && Number.isFinite(raw.musicVolume)) base.musicVolume = clamp01(raw.musicVolume);
   if (typeof raw.sfxVolume === 'number' && Number.isFinite(raw.sfxVolume)) base.sfxVolume = clamp01(raw.sfxVolume);
-  if (typeof raw.keyboardBuddy === 'boolean') base.keyboardBuddy = raw.keyboardBuddy;
+  // v2 turns the arrow-key body on so one keyboard can move both ends at once.
+  if (raw.version === 2 && typeof raw.keyboardBuddy === 'boolean') base.keyboardBuddy = raw.keyboardBuddy;
   base.keys = sanitizeBinds(raw.keys, defaultKeys()) as BindMap;
   base.buddyKeys = sanitizeBinds(raw.buddyKeys, defaultBuddyKeys()) as BindMap;
   base.pad = sanitizeBinds(raw.pad, defaultPad() as unknown as BindMap, true) as PadBindMap;

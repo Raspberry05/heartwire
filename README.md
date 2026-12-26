@@ -6,7 +6,7 @@ A couch co-op bullet hell for up to four players. You share one heart. The only 
 
 The bright diamond in the middle of each cord is the blade. Stand so an enemy sits between you and it gets cut. Pink shots and red tells are the bullet hell — dash through them. The lower the shared heart falls, the harder the cord hits. Green motes heal a little if you walk into them; leave them if you want to stay dangerous.
 
-Solo, an Echo stands opposite you so the cord still has two ends. A controller plays as Lux. Press Menu on another pad to join Nyx, Vex, or Sol. Hold View to let go. Arrow keys can be a second player from Settings.
+One keyboard plays both ends at once: WASD moves Lux, arrow keys move Nyx, in different directions at the same time. Right Shift dashes Nyx. A controller plays as Lux. Press Menu on another pad to join Vex or Sol. Hold View to let go. Turn the arrow body off in Settings if you want the Echo instead.
 
 ## Controls
 

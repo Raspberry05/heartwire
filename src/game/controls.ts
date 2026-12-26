@@ -112,7 +112,9 @@ export class Controls {
   private virtual: ControlFrame | null = null;
   private swallowed = false;
 
-  constructor(private prefs: GamePrefs) {}
+  constructor(private prefs: GamePrefs) {
+    this.syncBuddySlot();
+  }
 
   setPrefs(prefs: GamePrefs): void {
     this.prefs = prefs;
