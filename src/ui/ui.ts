@@ -247,7 +247,7 @@ export class UI {
           <li><b>One keyboard, two bodies.</b> WASD moves Lux. Arrow keys move Nyx. You can move both at the same time. Right Shift dashes Nyx. U braces Nyx.</li>
           <li><b>One controller, two sticks.</b> Left stick is Lux. Right stick is Nyx. RB dashes Nyx, RT braces Nyx. A pad given its own body (Own body in Settings) drives only that keeper and stops steering Nyx.</li>
           <li><b>Right stick silent?</b> Settings → Controllers has a live readout of every stick and button the browser sees. If the right stick numbers move there but Nyx stays still, press <b>Play as Lux</b> for that pad — a pad on <b>Own body</b> drives only its own keeper.</li>
-          <li><b>The long end is a little quicker.</b> While you puppet both, the body farther from Lux moves a tad faster (up to 1.3×). Close together, both walk at normal speed.</li>
+          <li><b>The long end is a little quicker.</b> While you puppet both, the body farther from Lux moves faster — up to ×2 by default, adjustable from ×1 to ×4 under Settings → Display → Far-body speed. Close together, both walk at normal speed.</li>
           <li><b>Up to four.</b> A controller plays as Lux. Menu on another pad joins Vex or Sol. Hold View to let go. Turn the arrow body off in Settings if you want the Echo instead.</li>
           <li><b>Green motes</b> heal a little if you walk into them. Leave them if you want the cord to stay vicious.</li>
           <li>Online needs a relay this page does not have. This is couch co-op on one screen.</li>
@@ -275,6 +275,7 @@ export class UI {
         ${chip('fps', '120', '120', p.fpsCap === 120)}
         ${chip('fps', '0', 'Uncapped', p.fpsCap === 0)}
       </div>
+      <div class="slider-row"><span>Far-body speed</span><input type="range" min="1" max="4" step="0.05" value="${p.stretchSpeed}" data-stretch><b id="stretch-val">×${p.stretchSpeed.toFixed(2)}</b></div>
       <div class="chips">
         <button class="chip" data-action="shake">Shake: ${p.screenShake ? 'On' : 'Off'}</button>
         <button class="chip" data-action="showfps">FPS: ${p.showFps ? 'On' : 'Off'}</button>
@@ -319,6 +320,13 @@ export class UI {
       ${body}
       <button class="btn primary" data-action="close">${this.fromTitle ? 'Done' : 'Back to the fight'}</button>
     </div>`;
+    const stretchInput = this.panel.querySelector<HTMLInputElement>('input[data-stretch]');
+    stretchInput?.addEventListener('input', () => {
+      const v = Math.max(1, Math.min(4, Number(stretchInput.value)));
+      this.game.updatePrefs({ stretchSpeed: v });
+      const out = document.getElementById('stretch-val');
+      if (out) out.textContent = `×${v.toFixed(2)}`;
+    });
     this.panel.querySelectorAll<HTMLInputElement>('input[data-mix]').forEach((input) => {
       input.addEventListener('input', () => {
         const v = Number(input.value) / 100;

@@ -4,12 +4,13 @@
 
 import type { AudioEngine } from './audio';
 import { rumblePad, type Controls } from './controls';
-import { renderTune } from './settings';
+import { renderTune, type GamePrefs } from './settings';
 import { TAU, angleTo, clamp, damp, dist, lerp, mixHex, rand, rgba } from './util';
 
 interface FightHost {
   controls: Controls;
   audio: AudioEngine;
+  prefs: GamePrefs;
 }
 
 const CX = 800;
@@ -397,7 +398,8 @@ export class Fight {
     if (!other || p === lead) return 1;
     const gap = dist(lead.x, lead.y, other.x, other.y);
     const stretch = clamp((gap - 84) / 230, 0, 1);
-    return 1 + stretch * 0.3;
+    const top = clamp(this.game.prefs.stretchSpeed || 2, 1, 4);
+    return 1 + stretch * (top - 1);
   }
 
   private clampArena(p: { x: number; y: number }): void {

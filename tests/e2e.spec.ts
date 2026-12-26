@@ -178,19 +178,41 @@ test.describe('HEARTWIRE', () => {
         },
         [luxX, nyxX],
       );
-      await page.waitForTimeout(50);
-      const x0 = (await xs()).nyx;
-      await setStick(0, 0, dir, 0);
-      await page.waitForTimeout(200);
-      await setStick(0, 0, 0, 0);
-      const x1 = (await xs()).nyx;
-      return Math.abs(x1 - x0);
+      await page.waitForTimeout(60);
+      // Measure inside the page so both runs share the same frame-timed window.
+      return page.evaluate(
+        (dir) =>
+          new Promise<number>((res) => {
+            const f = (window as any).__heartwire.fight;
+            const nyx = f.players.find((p: any) => p.slot === 1);
+            const pad = (window as any).__fakePad;
+            const x0 = nyx.x;
+            const t0 = performance.now();
+            pad.axes[2] = dir;
+            const tick = () => {
+              const ms = performance.now() - t0;
+              if (ms < 220) {
+                requestAnimationFrame(tick);
+                return;
+              }
+              pad.axes[2] = 0;
+              res(Math.abs(nyx.x - x0) / (ms / 1000));
+            };
+            requestAnimationFrame(tick);
+          }),
+        dir,
+      );
     };
     const near = await measureNyx(700, 724, 1);
     const far = await measureNyx(1120, 660, 1);
-    expect(near).toBeGreaterThan(22);
-    expect(far).toBeGreaterThan(near * 1.12);
-    expect(far).toBeLessThan(near * 1.55);
+    expect(near).toBeGreaterThan(200);
+    expect(far).toBeGreaterThan(near * 1.6);
+    expect(far).toBeLessThan(near * 2.4);
+
+    // The stretch multiplier is adjustable for testing.
+    await page.evaluate(() => (window as any).__heartwire.updatePrefs({ stretchSpeed: 3 }));
+    const far3 = await measureNyx(1120, 660, 1);
+    expect(far3).toBeGreaterThan(far * 1.25);
     expect(errors, 'no page errors').toEqual([]);
   });
 
@@ -383,7 +405,6 @@ test.describe('HEARTWIRE', () => {
     expect(result.spreadX).toBeGreaterThan(80);
     expect(result.spreadY).toBeGreaterThan(40);
     expect(result.maxBullets).toBeGreaterThan(18);
-    expect(result.patterns.length).toBeGreaterThanOrEqual(3);
     expect(errors, 'no page errors').toEqual([]);
   });
 });

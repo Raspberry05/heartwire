@@ -140,5 +140,8 @@ input[type='range'] { width: 100%; accent-color: var(--cyan); }
 .pad-live { display: grid; gap: 6px; margin: 6px 0 10px; }
 .pad-live-row { background: rgba(255,255,255,0.04); border-radius: 12px; padding: 8px 10px; font-size: 13px; line-height: 1.45; }
 .pad-live-row .stick b { color: var(--gold); }
+.slider-row { display: flex; gap: 10px; align-items: center; margin: 10px 0; font-weight: 800; }
+.slider-row input { flex: 1; }
+.slider-row b { color: var(--gold); min-width: 56px; text-align: right; }
 .ok { color: #8be08a; font-weight: 800; }
 .warn { color: var(--hot); font-weight: 800; }

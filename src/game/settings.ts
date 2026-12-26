@@ -37,6 +37,8 @@ export interface GamePrefs {
   musicVolume: number;
   sfxVolume: number;
   keyboardBuddy: boolean;
+  /** Top speed of the far body while one person puppets both ends (1 = no boost). */
+  stretchSpeed: number;
   keys: BindMap;
   buddyKeys: BindMap;
   pad: PadBindMap;
@@ -173,6 +175,7 @@ export function defaultPrefs(): GamePrefs {
     musicVolume: 0.85,
     sfxVolume: 1,
     keyboardBuddy: true,
+    stretchSpeed: 2,
     keys: defaultKeys(),
     buddyKeys: defaultBuddyKeys(),
     pad: defaultPad(),
@@ -214,6 +217,7 @@ export function sanitizePrefs(raw: unknown): GamePrefs {
   if (typeof raw.sfxVolume === 'number' && Number.isFinite(raw.sfxVolume)) base.sfxVolume = clamp01(raw.sfxVolume);
   // v2 turns the arrow-key body on so one keyboard can move both ends at once.
   if (raw.version === 2 && typeof raw.keyboardBuddy === 'boolean') base.keyboardBuddy = raw.keyboardBuddy;
+  if (typeof raw.stretchSpeed === 'number' && Number.isFinite(raw.stretchSpeed)) base.stretchSpeed = Math.max(1, Math.min(4, raw.stretchSpeed));
   base.keys = sanitizeBinds(raw.keys, defaultKeys()) as BindMap;
   base.buddyKeys = sanitizeBinds(raw.buddyKeys, defaultBuddyKeys()) as BindMap;
   base.pad = sanitizeBinds(raw.pad, defaultPad() as unknown as BindMap, true) as PadBindMap;

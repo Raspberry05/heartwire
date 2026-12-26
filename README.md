@@ -8,7 +8,7 @@ The bright diamond in the middle of each cord is the blade. Stand so an enemy si
 
 One keyboard plays both ends at once: WASD moves Lux, arrow keys move Nyx, in different directions at the same time. Right Shift dashes Nyx, U braces Nyx. One controller plays both too: left stick is Lux, right stick is Nyx, RB dashes Nyx and RT braces Nyx. Press Menu on another pad to join Vex or Sol. Hold View to let go. Turn the arrow body off in Settings if you want the Echo instead.
 
-While one person puppets both bodies, the body farther from Lux moves a little faster — normal speed close together, up to 1.3× at full stretch — just enough to keep the two ends from feeling sluggish. When a second person joins on a pad, everyone walks at normal speed. A pad given its own body ("Own body" in Settings) stops steering Nyx, and the first pad still steers both ends when a second pad joins Vex or Sol while Nyx is the arrow buddy.
+While one person puppets both bodies, the body farther from Lux moves a little faster — normal speed close together, up to ×2 at full stretch by default — adjustable from ×1 to ×4 in Settings → Display → Far-body speed to keep the two ends from feeling sluggish. When a second person joins on a pad, everyone walks at normal speed. A pad given its own body ("Own body" in Settings) stops steering Nyx, and the first pad still steers both ends when a second pad joins Vex or Sol while Nyx is the arrow buddy.
 
 ### Controller not steering both bodies?
 
