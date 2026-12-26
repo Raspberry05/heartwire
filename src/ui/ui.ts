@@ -11,6 +11,7 @@ export class UI {
   private open: 'settings' | 'help' | null = null;
   private tab: 'display' | 'audio' | 'controls' | 'players' = 'display';
   private focusIdx = 0;
+  private liveClock = 0;
   private fromTitle = true;
   private resultShown = false;
 
@@ -74,6 +75,34 @@ export class UI {
 
   refreshSettings(): void {
     if (this.open === 'settings') this.render();
+  }
+
+  /** Redraw the live stick readout in Settings → Controllers without rebuilding the modal. */
+  updatePadLive(dt: number): void {
+    if (this.open !== 'settings' || this.tab !== 'players') return;
+    this.liveClock -= dt;
+    if (this.liveClock > 0) return;
+    this.liveClock = 0.08;
+    const el = document.getElementById('pad-live');
+    if (!el) return;
+    const live = this.game.controls.livePads();
+    if (!live.length) {
+      el.innerHTML = '<p class="note">No controller browser-visible right now. Plug it in and press any button — browsers only reveal a pad after an input.</p>';
+      return;
+    }
+    el.innerHTML = live
+      .map((p) => {
+        const fmt = (v: number | undefined) => (v == null ? '—' : v.toFixed(2));
+        const L = p.axes.slice(0, 2);
+        const R = p.axes.slice(2, 4);
+        const few = p.axes.length < 4 ? ' <span class="warn">This browser/controller exposes fewer than 4 axes, so there is no right stick to read.</span>' : '';
+        return `<div class="pad-live-row">
+          <div><b>Pad ${p.index + 1}</b> · <span class="${p.role.startsWith('free') ? 'warn' : 'ok'}">${p.role}</span> · mapping ${p.mapping || 'unknown'} · ${p.axes.length} axes, ${p.buttons} buttons</div>
+          <div class="stick">Left stick <b>[${fmt(L[0])}, ${fmt(L[1])}]</b> → ${p.left} · Right stick <b>[${fmt(R[0])}, ${fmt(R[1])}]</b> → ${p.right}${few}</div>
+          <div class="stick">Held buttons: ${p.held.length ? p.held.join(', ') : 'none'} · ${p.id || 'no name'}</div>
+        </div>`;
+      })
+      .join('');
   }
 
   onKey(code: string): void {
@@ -216,7 +245,8 @@ export class UI {
           <li><b>One heart.</b> A hit on anyone drains the shared cord. The lower it falls, the harder every cut.</li>
           <li><b>Dash the pink.</b> Space, Shift, or B. You are briefly untouchable. Hold attack or X to brace — slower, wider cord.</li>
           <li><b>One keyboard, two bodies.</b> WASD moves Lux. Arrow keys move Nyx. You can move both at the same time. Right Shift dashes Nyx. U braces Nyx.</li>
-          <li><b>One controller, two sticks.</b> Left stick is Lux. Right stick is Nyx. RB dashes Nyx, RT braces Nyx. A second controller takes its own body and the right stick stops steering Nyx.</li>
+          <li><b>One controller, two sticks.</b> Left stick is Lux. Right stick is Nyx. RB dashes Nyx, RT braces Nyx. A pad given its own body (Own body in Settings) drives only that keeper and stops steering Nyx.</li>
+          <li><b>Right stick silent?</b> Settings → Controllers has a live readout of every stick and button the browser sees. If the right stick numbers move there but Nyx stays still, press <b>Play as Lux</b> for that pad — a pad on <b>Own body</b> drives only its own keeper.</li>
           <li><b>The long end is a little quicker.</b> While you puppet both, the body farther from Lux moves a tad faster (up to 1.3×). Close together, both walk at normal speed.</li>
           <li><b>Up to four.</b> A controller plays as Lux. Menu on another pad joins Vex or Sol. Hold View to let go. Turn the arrow body off in Settings if you want the Echo instead.</li>
           <li><b>Green motes</b> heal a little if you walk into them. Leave them if you want the cord to stay vicious.</li>
@@ -264,12 +294,23 @@ export class UI {
         </div>`).join('')}
         <div class="chips"><button class="chip" data-action="rumble">Rumble: ${p.rumble ? 'On' : 'Off'}</button><button class="chip" data-action="reset">Reset bindings</button></div>`;
     } else {
-      const pads = this.game.controls.pads.map((gp) => `<div class="pad"><b>Pad ${gp.index + 1}</b> ${this.game.controls.lumiPad === gp.index ? 'as Lux' : ''}
-        <button data-action="pad-lumi" data-index="${gp.index}">Play as Lux</button>
-        <button data-action="pad-split" data-index="${gp.index}">Own body</button></div>`).join('') || '<p class="note">Plug in a controller and press a button.</p>';
-      const members = this.game.controls.slots.filter((s) => s.joined).map((s) => `<div class="pad"><b style="color:${s.color}">${s.name}</b> ${s.slot ? `<button data-action="leave" data-slot="${s.slot}">Let go</button>` : 'always here'}</div>`).join('');
-      body = `${members}<button class="chip" data-action="buddy">Arrow-key buddy: ${p.keyboardBuddy ? 'On' : 'Off'}</button>${pads}
-        <p class="note">Four people, one heart, one screen. Menu joins. Hold View to leave.</p>`;
+      const ctl = this.game.controls;
+      const free = ctl.slots.find((s) => s.slot > 0 && !s.joined);
+      const pads = ctl.pads.map((gp) => {
+        const own = ctl.slots.find((s) => s.slot > 0 && s.joined && s.padIndex === gp.index);
+        const isLux = ctl.lumiPad === gp.index;
+        const status = own ? `own body: ${own.name} — right stick does not steer Nyx` : isLux ? (ctl.soloDualStick() ? 'Lux + Nyx on one pad' : 'Lux only') : 'free';
+        return `<div class="pad"><b>Pad ${gp.index + 1}</b> <span class="pad-status">${status}</span>
+          <button class="chip ${isLux ? 'on' : ''}" data-action="pad-lumi" data-index="${gp.index}">Play as Lux</button>${free ? `<button class="chip ${own ? 'on' : ''}" data-action="pad-split" data-index="${gp.index}">Own body (${free.name})</button>` : ''}</div>`;
+      }).join('') || '<p class="note">Plug in a controller and press any button — it shows up here and in the live check below.</p>';
+      const members = ctl.slots.filter((s) => s.joined).map((s) => `<div class="pad"><b style="color:${s.color}">${s.name}</b> ${s.slot ? `<button class="chip" data-action="leave" data-slot="${s.slot}">Let go</button>` : 'always here'}</div>`).join('');
+      body = `<p class="note">One controller plays the whole cord: <b>left stick moves Lux, right stick moves Nyx</b>; RB dashes Nyx, RT braces Nyx. <b>Own body</b> is for a second person — it gives the pad its own keeper and stops the right stick steering Nyx.</p>
+        <h3>Live controller check</h3>
+        <div id="pad-live" class="pad-live"></div>
+        <h3>Players</h3>${members}
+        <div class="chips"><button class="chip" data-action="buddy">Arrow-key buddy: ${this.game.prefs.keyboardBuddy ? 'On' : 'Off'}</button></div>
+        <h3>Controllers</h3>${pads}
+        <p class="note">Four people, one heart, one screen. Menu on a second pad joins. Hold View to leave.</p>`;
     }
     this.panel.innerHTML = `<div class="modal wide">
       <div class="tabs">

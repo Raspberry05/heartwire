@@ -51,6 +51,18 @@ export interface PadInfo {
   mapping: string;
 }
 
+export interface PadLive {
+  index: number;
+  id: string;
+  mapping: string;
+  axes: number[];
+  buttons: number;
+  held: number[];
+  role: string;
+  left: string;
+  right: string;
+}
+
 export interface ControlEvent {
   type: 'join' | 'leave' | 'pad-lumi';
   slot: number;
@@ -198,11 +210,12 @@ export class Controls {
 
   /** Give a connected pad to Lumi (solo controller) instead of its own body. */
   assignPadToLumi(index: number): void {
-    this.lumiPad = index;
+    // Leave any own body first: leave() clears lumiPad when it matches the pad.
     for (const s of this.slots) {
       if (s.slot > 0 && s.padIndex === index) this.leave(s.slot);
     }
-    this.events.push({ type: 'pad-lumi', slot: 0, name: 'Lux', text: 'That controller is playing as Lux.' });
+    this.lumiPad = index;
+    this.events.push({ type: 'pad-lumi', slot: 0, name: 'Lux', text: 'That controller is on Lux: left stick moves Lux, right stick moves Nyx.' });
   }
 
   /** Turn a pad into its own tidekeeper. */
@@ -212,7 +225,7 @@ export class Controls {
     if (existing) return;
     const free = this.slots.find((s) => s.slot > 0 && !s.joined);
     if (!free) return;
-    this.joinSlot(free.slot, index, 'pad', `${free.name} grabbed a controller.`);
+    this.joinSlot(free.slot, index, 'pad', `${free.name} grabbed a controller. ${free.name} has this pad alone — the right stick no longer steers Nyx.`);
   }
 
   resetBindings(): void {
@@ -319,11 +332,11 @@ export class Controls {
       const latch = this.latch(gp.index);
       const start = edgeButton(gp, latch, 9);
       const claimed = this.lumiPad === gp.index || this.slots.some((s) => s.joined && s.padIndex === gp.index);
-      if (!claimed && (Math.hypot(axis(gp, 0), axis(gp, 1)) > 0.45 || faceDown(gp))) {
+      if (!claimed && anyInput(gp)) {
         if (this.lumiPad == null) {
           this.lumiPad = gp.index;
           this.lastDevice = 'pad';
-          this.events.push({ type: 'pad-lumi', slot: 0, name: 'Lux', text: 'Left stick is Lux. Right stick is Nyx. Menu on another pad gives that friend their own body.' });
+          this.events.push({ type: 'pad-lumi', slot: 0, name: 'Lux', text: 'That controller is on Lux: left stick moves Lux, right stick moves Nyx.' });
         }
       }
       if (start && this.lumiPad !== gp.index && !this.slots.some((s) => s.padIndex === gp.index)) {
@@ -409,11 +422,37 @@ export class Controls {
     return f;
   }
 
-  /** One pad, two bodies: left stick Lux, right stick Nyx. A second pad opts out. */
+  /** Live controller readout for Settings → Controllers, so a silent stick is visible. */
+  livePads(): PadLive[] {
+    return readGamepads().map((gp) => {
+      const isLux = this.lumiPad === gp.index;
+      const own = this.slots.find((s) => s.slot > 0 && s.joined && s.padIndex === gp.index);
+      const duel = isLux && this.soloDualStick();
+      let role = 'free — press a button to claim it';
+      let left = '—';
+      let right = '—';
+      if (own) {
+        role = `own body: ${own.name}`;
+        left = own.name;
+        right = 'idle (right stick does not steer Nyx)';
+      } else if (isLux) {
+        role = duel ? 'Lux + Nyx on one pad' : 'Lux only — right stick is not steering Nyx';
+        left = 'Lux';
+        right = duel ? 'Nyx' : 'not steering Nyx';
+      }
+      const axes = Array.from(gp.axes, (v) => Math.round(v * 100) / 100);
+      const held: number[] = [];
+      for (let i = 0; i < gp.buttons.length; i++) if (buttonDown(gp, i)) held.push(i);
+      return { index: gp.index, id: gp.id, mapping: gp.mapping, axes, buttons: gp.buttons.length, held, role, left, right };
+    });
+  }
+
+  /** Right stick steers Nyx while one pad holds Lux and no separate pad holds Nyx. */
   soloDualStick(): boolean {
     if (this.lumiPad == null) return false;
-    const otherPad = this.slots.some((s) => s.slot > 0 && s.joined && s.padIndex != null && s.padIndex >= 0 && s.padIndex !== this.lumiPad);
-    return !otherPad;
+    const nyx = this.slots[1];
+    const nyxOnPad = !!nyx && nyx.joined && nyx.padIndex != null && nyx.padIndex >= 0 && nyx.padIndex !== this.lumiPad;
+    return !nyxOnPad;
   }
 
   private applySoloRightStick(gamepads: Gamepad[]): void {
@@ -555,6 +594,14 @@ function firstNewButton(gp: Gamepad, latch: PadLatch): number {
 
 function faceDown(gp: Gamepad): boolean {
   return [0, 1, 2, 3, 4, 5, 9].some((i) => buttonDown(gp, i));
+}
+
+/** Any real input at all: either stick pushed, or any button held. */
+function anyInput(gp: Gamepad): boolean {
+  if (Math.hypot(axis(gp, 0), axis(gp, 1)) > 0.45) return true;
+  if (Math.hypot(axis(gp, 2), axis(gp, 3)) > 0.45) return true;
+  for (let i = 0; i < gp.buttons.length; i++) if (buttonDown(gp, i)) return true;
+  return false;
 }
 
 function stickNav(v: number): number {

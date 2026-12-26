@@ -8,7 +8,15 @@ The bright diamond in the middle of each cord is the blade. Stand so an enemy si
 
 One keyboard plays both ends at once: WASD moves Lux, arrow keys move Nyx, in different directions at the same time. Right Shift dashes Nyx, U braces Nyx. One controller plays both too: left stick is Lux, right stick is Nyx, RB dashes Nyx and RT braces Nyx. Press Menu on another pad to join Vex or Sol. Hold View to let go. Turn the arrow body off in Settings if you want the Echo instead.
 
-While one person puppets both bodies, the body farther from Lux moves a little faster — normal speed close together, up to 1.3× at full stretch — just enough to keep the two ends from feeling sluggish. When a second controller joins, the right stick stops steering Nyx and everyone walks at normal speed.
+While one person puppets both bodies, the body farther from Lux moves a little faster — normal speed close together, up to 1.3× at full stretch — just enough to keep the two ends from feeling sluggish. When a second person joins on a pad, everyone walks at normal speed. A pad given its own body ("Own body" in Settings) stops steering Nyx, and the first pad still steers both ends when a second pad joins Vex or Sol while Nyx is the arrow buddy.
+
+### Controller not steering both bodies?
+
+Open **Settings → Controllers**. The live check shows every pad the browser reports — its mapping, axis count, the exact left and right stick numbers, held buttons, and which body each stick is driving.
+
+- **Right stick numbers move, but Nyx stays still:** that pad is on **Own body (Vex/Sol)**. Press **Play as Lux** — one pad on Lux drives both Lux and Nyx.
+- **Right stick numbers stay at 0:** the browser is not exposing a right stick for that pad (non-standard mapping or fewer than four axes).
+- **No pad listed:** press any button on it; browsers only reveal a pad after an input. A hard reload (Cmd/Ctrl+Shift+R) also clears an old cached build.
 
 The Spindle no longer sits in the middle. It drifts around the arena, dives at players, shifts to new spots with a burst, and layers rings, double-armed spirals, curtains, fans, sweeping beams, and bullet rain. Phase two is a proper bullet hell.
 

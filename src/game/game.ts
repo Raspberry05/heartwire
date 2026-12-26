@@ -175,6 +175,7 @@ export class Game {
       if (this.scene === 'fight') this.ui.toast(ev.text);
     }
     this.ui.pumpController();
+    this.ui.updatePadLive(dt);
     if (this.scene === 'title') this.titleT += dt;
     else if (this.fight && !this.ui.isOpen()) this.fight.update(dt);
     if (this.scene === 'fight' && this.fight) this.ui.updateHud(this.fight.hud());

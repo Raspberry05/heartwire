@@ -194,6 +194,141 @@ test.describe('HEARTWIRE', () => {
     expect(errors, 'no page errors').toEqual([]);
   });
 
+  test('right stick claims the pad on its own, survives a second pad, and Settings shows live sticks', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+    await page.addInitScript(() => {
+      const make = (index: number) => ({
+        index,
+        id: `Fake Pad ${index + 1} (standard)`,
+        mapping: 'standard',
+        connected: true,
+        timestamp: 0,
+        axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 16 }, () => ({ pressed: false, touched: false, value: 0 })),
+      });
+      (window as any).__fakePads = [make(0), make(1)];
+      Object.defineProperty(navigator, 'getGamepads', {
+        configurable: true,
+        value: () => (window as any).__fakePads,
+      });
+    });
+    await boot(page);
+    await page.locator('#btn-start').click();
+    await page.waitForFunction(() => (window as any).__heartwire.scene === 'fight' && (window as any).__heartwire.fight.players.length >= 2);
+
+    const axes = (i: number, x: number, y: number, rx = 0, ry = 0) =>
+      page.evaluate(
+        ([i, x, y, rx, ry]) => {
+          const p = (window as any).__fakePads[i];
+          p.axes = [x, y, rx, ry];
+          p.timestamp = performance.now();
+        },
+        [i, x, y, rx, ry],
+      );
+    const btn = (i: number, b: number, on: boolean) =>
+      page.evaluate(
+        ([i, b, on]) => {
+          const p = (window as any).__fakePads[i];
+          p.buttons[b].pressed = on;
+          p.buttons[b].value = on ? 1 : 0;
+          p.timestamp = performance.now();
+        },
+        [i, b, on],
+      );
+    const xs = () =>
+      page.evaluate(() => {
+        const ups = (window as any).__heartwire.fight.players;
+        return {
+          lux: ups.find((p: any) => p.name === 'Lux')?.x ?? 0,
+          nyx: ups.find((p: any) => p.name === 'Nyx')?.x ?? 0,
+        };
+      });
+
+    // Right stick is the very first thing touched: it claims the pad and moves Nyx.
+    const a = await xs();
+    await axes(0, 0, 0, -1, 0);
+    await page.waitForTimeout(320);
+    const b = await xs();
+    const claimed = await page.evaluate(() => (window as any).__heartwire.controls.lumiPad);
+    expect(claimed).toBe(0);
+    expect(b.nyx).toBeLessThan(a.nyx - 15);
+    expect(Math.abs(b.lux - a.lux)).toBeLessThan(6);
+    await axes(0, 1, 0, 0, 0);
+    await page.waitForTimeout(280);
+    const c = await xs();
+    expect(c.lux).toBeGreaterThan(b.lux + 15);
+    await axes(0, 0, 0, 0, 0);
+    await page.waitForTimeout(100);
+
+    // A second pad presses Menu and joins as Vex. Pad 1 must keep both sticks.
+    await btn(1, 9, true);
+    await page.waitForTimeout(140);
+    await btn(1, 9, false);
+    await page.waitForTimeout(120);
+    const joined = await page.evaluate(() => {
+      const g = (window as any).__heartwire;
+      return {
+        solo: g.controls.soloDualStick(),
+        slots: g.controls.slots.map((s: any) => ({ slot: s.slot, joined: s.joined, scheme: s.scheme, pad: s.padIndex, name: s.name })),
+        names: g.fight.players.map((p: any) => p.name),
+        settingsOpen: g.ui.isOpen(),
+      };
+    });
+    expect(joined.solo).toBe(true);
+    expect(joined.settingsOpen).toBe(false);
+    expect(joined.slots.find((s: any) => s.name === 'Vex')).toMatchObject({ joined: true, scheme: 'pad', pad: 1 });
+    expect(joined.slots.find((s: any) => s.name === 'Nyx')).toMatchObject({ joined: true, scheme: 'buddy' });
+    expect(joined.names).toEqual(expect.arrayContaining(['Lux', 'Nyx', 'Vex']));
+
+    const d = await xs();
+    await axes(0, 0, 0, 1, 0);
+    await axes(1, -1, 0, 0, 0);
+    await page.waitForTimeout(300);
+    const e = await page.evaluate(() => {
+      const g = (window as any).__heartwire;
+      const by = (n: string) => g.fight.players.find((p: any) => p.name === n);
+      return { nyx: by('Nyx')?.x ?? 0, lux: by('Lux')?.x ?? 0, vex: by('Vex')?.x ?? 0 };
+    });
+    expect(e.nyx).toBeGreaterThan(d.nyx + 12);
+    expect(Math.abs(e.lux - d.lux)).toBeLessThan(6);
+    expect(e.vex).toBeLessThan(588);
+    await axes(0, 0, 0, 0, 0);
+    await axes(1, 0, 0, 0, 0);
+
+    // Settings → Controllers shows the live sticks and can take a pad back from Own body.
+    await page.keyboard.press('Escape');
+    await page.locator('[data-action="tab"][data-tab="players"]').click();
+    await axes(0, 0.75, 0, -0.5, 0);
+    await page.waitForFunction(() => {
+      const el = document.getElementById('pad-live');
+      return !!el && el.textContent!.includes('Lux + Nyx on one pad') && el.textContent!.includes('0.75') && el.textContent!.includes('-0.50');
+    });
+    const liveText = await page.locator('#pad-live').innerText();
+    expect(liveText).toContain('Pad 1');
+    expect(liveText).toContain('Pad 2');
+    expect(liveText).toContain('own body: Vex');
+    await axes(0, 0, 0, 0, 0);
+
+    await page.locator('.pad [data-action="pad-split"][data-index="0"]').click();
+    await page.waitForFunction(() => !(window as any).__heartwire.controls.soloDualStick());
+    await expect(page.locator('#panel')).toContainText('own body: Sol');
+    await page.locator('.pad [data-action="pad-lumi"][data-index="0"]').click();
+    await page.waitForFunction(() => (window as any).__heartwire.controls.lumiPad === 0 && (window as any).__heartwire.controls.soloDualStick());
+    await expect(page.locator('#panel')).toContainText('Lux + Nyx on one pad');
+    await page.locator('[data-action="close"]').click();
+
+    const f = await xs();
+    await axes(0, 0, 0, -1, 0);
+    await page.waitForTimeout(300);
+    const g = await xs();
+    expect(g.nyx).toBeLessThan(f.nyx - 12);
+    expect(errors, 'no page errors').toEqual([]);
+  });
+
   test('the Spindle roams and fills the arena in phase two', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));

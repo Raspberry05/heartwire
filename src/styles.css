@@ -134,3 +134,11 @@ button.pad-focus { outline: 3px solid var(--gold); outline-offset: 2px; }
 #fps { position: absolute; top: 10px; left: 14px; font-size: 12px; font-weight: 800; opacity: 0.7; }
 label { display: grid; grid-template-columns: 80px 1fr; gap: 8px; align-items: center; margin: 10px 0; font-weight: 800; }
 input[type='range'] { width: 100%; accent-color: var(--cyan); }
+.pad { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+.pad button { padding: 6px 12px; font-size: 13px; }
+.pad-status { color: var(--cyan); font-size: 13px; font-weight: 800; }
+.pad-live { display: grid; gap: 6px; margin: 6px 0 10px; }
+.pad-live-row { background: rgba(255,255,255,0.04); border-radius: 12px; padding: 8px 10px; font-size: 13px; line-height: 1.45; }
+.pad-live-row .stick b { color: var(--gold); }
+.ok { color: #8be08a; font-weight: 800; }
+.warn { color: var(--hot); font-weight: 800; }
