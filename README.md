@@ -8,7 +8,7 @@ The bright diamond in the middle of each cord is the blade. Stand so an enemy si
 
 One keyboard plays both ends at once: WASD moves Lux, arrow keys move Nyx, in different directions at the same time. Right Shift dashes Nyx, U braces Nyx. One controller plays both too: left stick is Lux, right stick is Nyx, RB dashes Nyx and RT braces Nyx. Press Menu on another pad to join Vex or Sol. Hold View to let go. Turn the arrow body off in Settings if you want the Echo instead.
 
-While one person puppets both bodies, the body farther from Lux moves faster — normal speed close together, up to about 2.4× at full stretch — so the far end can hurry to catch up. When a second controller joins, the right stick stops steering Nyx and everyone walks at normal speed.
+While one person puppets both bodies, the body farther from Lux moves a little faster — normal speed close together, up to 1.3× at full stretch — just enough to keep the two ends from feeling sluggish. When a second controller joins, the right stick stops steering Nyx and everyone walks at normal speed.
 
 The Spindle no longer sits in the middle. It drifts around the arena, dives at players, shifts to new spots with a burst, and layers rings, double-armed spirals, curtains, fans, sweeping beams, and bullet rain. Phase two is a proper bullet hell.
 

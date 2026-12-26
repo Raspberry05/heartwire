@@ -397,7 +397,7 @@ export class Fight {
     if (!other || p === lead) return 1;
     const gap = dist(lead.x, lead.y, other.x, other.y);
     const stretch = clamp((gap - 84) / 230, 0, 1);
-    return 1 + stretch * 1.45;
+    return 1 + stretch * 0.3;
   }
 
   private clampArena(p: { x: number; y: number }): void {

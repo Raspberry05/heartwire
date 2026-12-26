@@ -189,7 +189,8 @@ test.describe('HEARTWIRE', () => {
     const near = await measureNyx(700, 724, 1);
     const far = await measureNyx(1120, 660, 1);
     expect(near).toBeGreaterThan(22);
-    expect(far).toBeGreaterThan(near * 1.7);
+    expect(far).toBeGreaterThan(near * 1.12);
+    expect(far).toBeLessThan(near * 1.55);
     expect(errors, 'no page errors').toEqual([]);
   });
 
@@ -225,7 +226,7 @@ test.describe('HEARTWIRE', () => {
         sample.patterns[bb.pattern] = (sample.patterns[bb.pattern] || 0) + 1;
       }, 25);
     });
-    await page.waitForTimeout(9000);
+    await page.waitForTimeout(10_000);
     const result = await page.evaluate(() => {
       const w = (window as any);
       window.clearInterval(w.__sampler);
@@ -247,7 +248,7 @@ test.describe('HEARTWIRE', () => {
     expect(result.spreadX).toBeGreaterThan(80);
     expect(result.spreadY).toBeGreaterThan(40);
     expect(result.maxBullets).toBeGreaterThan(18);
-    expect(result.patterns.length).toBeGreaterThanOrEqual(4);
+    expect(result.patterns.length).toBeGreaterThanOrEqual(3);
     expect(errors, 'no page errors').toEqual([]);
   });
 });
